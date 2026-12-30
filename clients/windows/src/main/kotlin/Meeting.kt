@@ -113,7 +113,9 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
         private val tracks = listOf(audio, video, output.track)
         private var ready = false
         private val pending = mutableListOf<RTCIceCandidate>()
+        private var visibleIndex = -1
         var visible by mutableStateOf<VideoTrack?>(null)
+        var sharing by mutableStateOf(false)
         var canCrop by mutableStateOf(false)
         var recording by mutableStateOf(false)
 
@@ -131,6 +133,9 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
         }
         fun send(msg: JSONObject) {
             if (dc.state == RTCDataChannelState.OPEN) dc.send(RTCDataChannelBuffer(ByteBuffer.wrap(msg.toString().toByteArray()), false))
+        }
+        fun requestZoom(msg: JSONObject) {
+            if (peers[id] === this && canCrop) attempt { send(msg) }
         }
         private fun relay(data: JSONObject) { socket?.send(JSONObject().put("to", id).put("data", data).toString()) }
         fun tune() {
@@ -197,8 +202,12 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
                 val msg = JSONObject(String(bytes, Charsets.UTF_8))
                 msg.optJSONArray("media")?.let {
                     val index = if (it.optBoolean(2)) 2 else if (it.optBoolean(1)) 1 else -1
-                    visible = pc.transceivers.getOrNull(index)?.receiver?.track as? VideoTrack
-                    canCrop = index == 2 && msg.optBoolean("canCrop")
+                    if (visibleIndex != index) {
+                        visible = pc.transceivers.getOrNull(index)?.receiver?.track as? VideoTrack
+                        visibleIndex = if (visible == null) -1 else index
+                    }
+                    sharing = index == 2
+                    canCrop = sharing && msg.optBoolean("canCrop")
                     recording = msg.optBoolean("recording")
                 }
                 if (msg.has("text")) messages.add("$name：${msg.optString("text")}")
