@@ -33,8 +33,8 @@ async function update(path = "/status", background = false) {
     if (!r.ok) throw Error(await r.text());
     const d = await r.json();
     sessionStorage.adminKey = key;
-    $("#key").value = "";
-    $("#login").hidden = true;
+    // A successful AJAX login removes the form so password managers can detect it.
+    $("#login")?.remove();
     $("#logout").hidden = $(".grid").hidden = false;
     if (!background || d.id || $("#address").value === $("#address").defaultValue) {
       $("#address").value = $("#address").defaultValue = d.address || location.hostname + ":" + (location.port || 443);
