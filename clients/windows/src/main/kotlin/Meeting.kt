@@ -17,7 +17,9 @@ fun ui(run: () -> Unit) = SwingUtilities.invokeLater(run)
 class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFactory() }) {
     var title by mutableStateOf("")
     var status by mutableStateOf("")
-    val messages = mutableStateListOf<String>()
+    var connecting by mutableStateOf(false)
+        private set
+    val messages = mutableStateListOf<ChatMessage>()
     val peers = mutableStateMapOf<String, Peer>()
     private var socket: WebSocket? = null
     private var config = RTCConfiguration()
@@ -53,7 +55,7 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
     fun update() = peers.values.forEach { p -> attempt { p.send(state()); p.tune() } }
     fun chat(text: String) {
         peers.values.forEach { it.send(JSONObject().put("text", text)) }
-        messages.add("我：$text")
+        messages.add(ChatMessage(null, text))
     }
 
     fun leave(reason: String = "") {
@@ -63,12 +65,12 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
         if (mic) audio.setEnabled(false)
         if (cam) { camera.stop(); video.setEnabled(false) }
         if (title.isNotEmpty()) share.stop()
-        mic = false; cam = false; title = ""; status = reason
+        mic = false; cam = false; title = ""; status = reason; connecting = false
     }
 
     fun join(raw: String, nick: String) {
         socket?.cancel()
-        status = "正在连接…"
+        status = ""
         socket = connect(raw, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) { ws.send(JSONObject().put("name", nick).toString()) }
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = ui {
@@ -91,7 +93,7 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
                                 })
                             }
                             prefs.put("invite", raw); prefs.put("name", nick)
-                            title = msg.getString("title"); status = ""
+                            title = msg.getString("title"); status = ""; connecting = false
                         }
                         "existing", "new" -> {
                             val p = Peer(id, msg.getString("name"))
@@ -104,6 +106,7 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
                 }
             }
         })
+        connecting = true
     }
 
     inner class Peer(val id: String, val name: String) : PeerConnectionObserver, RTCDataChannelObserver {
@@ -115,6 +118,8 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
         private val pending = mutableListOf<RTCIceCandidate>()
         private var visibleIndex = -1
         var visible by mutableStateOf<VideoTrack?>(null)
+        var microphone by mutableStateOf(false)
+        var cameraOn by mutableStateOf(false)
         var sharing by mutableStateOf(false)
         var canCrop by mutableStateOf(false)
         var recording by mutableStateOf(false)
@@ -201,6 +206,8 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
             dispatch {
                 val msg = JSONObject(String(bytes, Charsets.UTF_8))
                 msg.optJSONArray("media")?.let {
+                    microphone = it.optBoolean(0)
+                    cameraOn = it.optBoolean(1)
                     val index = if (it.optBoolean(2)) 2 else if (it.optBoolean(1)) 1 else -1
                     if (visibleIndex != index) {
                         visible = pc.transceivers.getOrNull(index)?.receiver?.track as? VideoTrack
@@ -210,7 +217,7 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
                     canCrop = sharing && msg.optBoolean("canCrop")
                     recording = msg.optBoolean("recording")
                 }
-                if (msg.has("text")) messages.add("$name：${msg.optString("text")}")
+                if (msg.has("text")) messages.add(ChatMessage(name, msg.optString("text")))
                 if (msg.has("roi") && share.active) output.select(msg.optJSONArray("roi"))
             }
         }
