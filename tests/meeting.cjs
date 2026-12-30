@@ -31,10 +31,20 @@ const children = [
     const qr = await admin.locator("#qrbox img").getAttribute("src");
     const pages = [];
     for (const name of ["Ada", "Bob"]) {
-      const p = await browser.newPage({ignoreHTTPSErrors:true});
- await p.route('https://runmeet.stream/**',route=>route.fulfill({path:'dist/website/'+(new URL(route.request().url()).pathname.slice(1)||'index.html')}));
+      const p = await browser.newPage({ ignoreHTTPSErrors: true });
+      // The simulated public site connects to a loopback meeting server in CI.
+      await p.context().grantPermissions(["local-network-access"], {
+        origin: "https://runmeet.stream",
+      });
+      await p.route("https://runmeet.stream/**", (route) => {
+        const file = new URL(route.request().url()).pathname.slice(1);
+        return route.fulfill({ path: "dist/website/" + (file || "index.html") });
+      });
       pages.push(p);
       p.on("pageerror", (e) => console.error(e));
+      p.on("console", (msg) => {
+        if (msg.type() === "error") console.error(msg.text());
+      });
       p.setDefaultTimeout(12000);
       await p.goto("https://runmeet.stream");
       await p.fill("#name", name);
