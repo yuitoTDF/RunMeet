@@ -15,8 +15,14 @@ const saved = JSON.parse(localStorage.rooms || "[]");
 $("#name").value = localStorage.nick || "";
 for (const entry of saved) {
   const b = document.createElement("button");
-  b.textContent = entry.title + " · " + entry.invite.split("/")[2];
-  b.onclick = () => ($("#invite").value = entry.invite);
+  b.textContent =
+    entry.title +
+    " · " +
+    entry.invite.replace("https://runmeet.stream/#", "").split("/")[2];
+  b.onclick = () => {
+    field.value = entry.invite;
+    refreshInvite();
+  };
   $("#saved").append(b);
 }
 if (saved.length) {
@@ -54,6 +60,7 @@ function decode(src) {
   if (!q) return false;
   stopScan();
   $("#invite").value = q.data;
+  refreshInvite();
   notice("请核对地址后加入");
   return true;
 }
@@ -92,7 +99,11 @@ $("#join").onclick = () => {
   if (!name || !invite) return notice("请输入名字和邀请");
   $("#join").disabled = true;
   notice("正在验证邀请…");
-  socket = new WebSocket("ws://" + location.host + "/bridge");
+  socket = new WebSocket(
+    (location.protocol === "https:" ? "wss://" : "ws://") +
+      location.host +
+      "/bridge",
+  );
   socket.onopen = () => socket.send(JSON.stringify({ name, invite }));
   let error = "";
   socket.onclose = () => {
@@ -227,12 +238,14 @@ function connect({ id, name }, caller) {
   peers.set(id, p);
   count();
   const send = (data) => socket.send(JSON.stringify({ to: id, data }));
-  const tx = !caller ? [] : ["audio", "video", "video"].map((kind, i) =>
-    pc.addTransceiver(tracks[i] || kind, {
-      direction: "sendrecv",
-      sendEncodings: [{ maxBitrate: [48000, 650000, 1300000][i] }],
-    }),
-  );
+  const tx = !caller
+    ? []
+    : ["audio", "video", "video"].map((kind, i) =>
+        pc.addTransceiver(tracks[i] || kind, {
+          direction: "sendrecv",
+          sendEncodings: [{ maxBitrate: [48000, 650000, 1300000][i] }],
+        }),
+      );
   p.tx = tx;
   const remote = [];
   function render() {
@@ -275,8 +288,8 @@ function connect({ id, name }, caller) {
       if (m.sdp.type === "offer") {
         if (!tx.length) {
           tx.push(...pc.getTransceivers());
-          for (const [i,t] of tx.entries()) {
-            t.direction="sendrecv";
+          for (const [i, t] of tx.entries()) {
+            t.direction = "sendrecv";
             await t.sender.replaceTrack(tracks[i]);
           }
         }
@@ -448,3 +461,30 @@ if (sessionStorage.reason) {
   notice(sessionStorage.reason);
   delete sessionStorage.reason;
 }
+const field = $("#invite"),
+  prefix = "https://runmeet.stream/#";
+function refreshInvite() {
+  const value = field.value.trim(),
+    uri = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+  const m = /^runmeet:\/\/([0-9.]+:\d{1,5})\/[\w-]{32}#[a-f0-9]{64}$/.exec(uri);
+  $("#launch").hidden = !m;
+  $("#launch").href = m ? uri : "";
+  $("#destination").textContent = m ? `会议服务器 · ${m[1]}` : "";
+  return !!m;
+}
+function fromLink() {
+  if (!location.hash) return;
+  field.value = prefix + location.hash.slice(1);
+  history.replaceState(null, "", "/");
+  if (!refreshInvite()) return notice("邀请链接格式错误");
+  $("#name").focus();
+}
+if (location.hostname === "runmeet.stream") {
+  $("#handoff").hidden = false;
+  $("#join").textContent = "在网页加入";
+  $("#connect > p").textContent =
+    "网页入会时，官网会转发邀请凭证与连接信令。音视频由参会者直连或经会议服务器中继。";
+}
+field.oninput = refreshInvite;
+window.addEventListener("hashchange", fromLink);
+fromLink();

@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(applicationContext).createInitializationOptions())
         factory=PeerConnectionFactory.builder().setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)).setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
-        invite=prefs.getString("invite","").orEmpty()
+        invite=intent.dataString ?: prefs.getString("invite","").orEmpty()
         nick=prefs.getString("name","").orEmpty()
         setContent { MaterialTheme {
             Scaffold { inset -> LazyColumn(Modifier.padding(inset).fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     private fun broadcast(json:JSONObject)=peers.values.forEach { it.send(json) }
     private fun joinRoom(){
         require(nick.isNotBlank())
-        val (_,addr,token,pin)=Regex("runmeet://([0-9.]+:[0-9]{1,5})/([A-Za-z0-9_-]{32})#([0-9a-f]{64})").matchEntire(invite)!!.groupValues
+        val (_,addr,token,pin)=Regex("runmeet://([0-9.]+:[0-9]{1,5})/([A-Za-z0-9_-]{32})#([0-9a-f]{64})").matchEntire(invite.removePrefix("https://runmeet.stream/#"))!!.groupValues
         val trust=object:X509TrustManager {
             override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}

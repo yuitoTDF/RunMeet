@@ -66,7 +66,7 @@ func invite() string {
 	if token == "" {
 		return ""
 	}
-	return "runmeet://" + *public + "/" + token + "#" + pin
+	return "https://runmeet.stream/#runmeet://" + *public + "/" + token + "#" + pin
 }
 func end() {
 	for _, p := range peers {

@@ -22,10 +22,20 @@
         /></label>
         <input id="name" placeholder="你的名字" maxlength="24" /><input
           id="invite"
-          placeholder="runmeet://公网地址/凭证#指纹"
+          placeholder="https://runmeet.stream/#…"
           autocomplete="off"
         />
         <button id="join">加入会议</button>
+        <section id="handoff" hidden>
+          <p id="destination"></p>
+          <a id="launch" hidden>在客户端打开</a>
+          <details>
+            <summary>下载客户端</summary>
+            <a href="/downloads/runmeet-android.apk">Android APK</a> ·
+            <a href="/downloads/runmeet-client.exe">Windows x64</a>
+            <p>安装后先启动一次，再返回本页打开邀请。</p>
+          </details>
+        </section>
         <p id="status" role="status"></p>
         <div id="saved"></div>
       </section>

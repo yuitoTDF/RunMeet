@@ -32,11 +32,22 @@ const children = [
       p.setDefaultTimeout(12000);
       await p.goto("http://127.0.0.1:18091");
       await p.fill("#name", name);
-      await p.setInputFiles("#image", {
-        name: "invite.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(qr.split(",")[1], "base64"),
-      });
+      if (name === "Bob") {
+        const link = await admin.textContent("#url");
+        assert.ok(link.startsWith("https://runmeet.stream/#"));
+        await p.goto("http://127.0.0.1:18091/" + link.slice(link.indexOf("#")));
+        await p.waitForFunction(() => location.hash === "");
+        assert.equal(await p.inputValue("#invite"), link);
+        assert.equal(
+          await p.getAttribute("#launch", "href"),
+          link.slice("https://runmeet.stream/#".length),
+        );
+      } else
+        await p.setInputFiles("#image", {
+          name: "invite.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(qr.split(",")[1], "base64"),
+        });
       await p.waitForFunction(() => document.querySelector("#invite").value);
       await p.click("#join");
       await p.waitForSelector("#meeting");

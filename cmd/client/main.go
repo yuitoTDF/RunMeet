@@ -9,15 +9,29 @@ import (
 	"github.com/gorilla/websocket"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"runmeet/ui"
+	"strconv"
+	"strings"
 	"time"
 )
 
 var invite = regexp.MustCompile(`^runmeet://([0-9.]+):([0-9]{1,5})/([a-zA-Z0-9_-]{32})#([a-f0-9]{64})$`)
 
 func bridge(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Origin") != "http://"+r.Host {
+	origin := "http://" + r.Host
+	if *web {
+		origin = "https://runmeet.stream"
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			http.Error(w, "busy", 503)
+			return
+		}
+	}
+	if r.Header.Get("Origin") != origin {
 		http.Error(w, "origin", 403)
 		return
 	}
@@ -33,8 +47,8 @@ func bridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	local.SetReadDeadline(time.Time{})
-	m := invite.FindStringSubmatch(req.Invite)
-	if m == nil || net.ParseIP(m[1]).To4() == nil {
+	m := parseInvite(req.Invite, *web)
+	if m == nil {
 		local.WriteJSON(map[string]string{"error": "邀请格式错误"})
 		return
 	}
@@ -87,6 +101,46 @@ func main() {
 	if _, err := net.LookupPort("tcp", *port); err != nil {
 		panic(err)
 	}
-	go openWindow("127.0.0.1:" + *port)
+	if *web {
+		ui.ServeHost("127.0.0.1:"+*port, "client", m, "runmeet.stream", "wss://")
+		return
+	}
+	addr := "127.0.0.1:" + *port
+	if flag.NArg() > 0 {
+		if c, e := net.DialTimeout("tcp", addr, time.Second); e == nil {
+			c.Close()
+			openWindow(addr)
+			return
+		}
+	}
+	go openWindow(addr)
 	ui.Serve("127.0.0.1:"+*port, "client", m)
+}
+
+const prefix = "https://runmeet.stream/#"
+
+var web = flag.Bool("web", false, "official site behind local HTTPS reverse proxy")
+var slots = make(chan struct{}, 256)
+
+func parseInvite(raw string, hosted bool) []string {
+	m := invite.FindStringSubmatch(strings.TrimPrefix(raw, prefix))
+	if m == nil {
+		return nil
+	}
+	ip, e := netip.ParseAddr(m[1])
+	port, _ := strconv.Atoi(m[2])
+	if e != nil || !ip.Is4() || port < 1 || port > 65535 {
+		return nil
+	}
+	if hosted {
+		if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+			return nil
+		}
+		for _, cidr := range []string{"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4"} {
+			if netip.MustParsePrefix(cidr).Contains(ip) {
+				return nil
+			}
+		}
+	}
+	return m
 }

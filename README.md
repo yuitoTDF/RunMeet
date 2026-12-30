@@ -21,3 +21,11 @@ Go 1.24+，`make test build`；交叉编译 `GOOS=windows GOARCH=amd64 make buil
 ## 发布
 
 修改 VERSION 中的 SemVer 三段版本号，合并 main 后推送匹配的 vMAJOR.MINOR.PATCH 标签。Gitea Actions 使用 latest runner，构建后通过 release.sh 发布各平台二进制、调试 APK 和 SHA256SUMS。调试 APK 无稳定签名，跨构建安装时可能需要卸载旧版。
+
+## 官方 Web 客户端
+
+会议码为 `https://runmeet.stream/#runmeet://IPv4:端口/凭证#证书指纹`。旧格式仍可粘贴或由应用扫码加入。原生端和本机客户端提取参数直连，官网不在线也能用。Windows 首次运行注册当前用户的 runmeet 协议；Android 安装后即可响应“在客户端打开”。
+
+在官网主机将域名解析至 Caddy，开放 TCP 80/443，使用 `deploy/Caddyfile`。以独立低权限用户运行 `dist/runmeet-client -web -port 8092`，反代保留 Host 和 Origin。把可分发的安装包放到 `/srv/runmeet/downloads/runmeet-android.apk` 和 `/srv/runmeet/downloads/runmeet-client.exe`。下载文件需单独发布，私有仓库不会自动公开。
+
+浏览器打开链接时自动填入邀请并清除地址栏片段。选择网页入会后，官网通过同源 WSS 接收昵称和完整凭证，校验证书指纹并转发信令到公网 IPv4 会议服务器。媒体与数据仍由 WebRTC 传输。官网需要允许向会议服务器端口出站，部署时在出口隔离内部网络并限制连接频率。官网没有开会接口。

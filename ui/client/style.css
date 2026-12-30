@@ -296,3 +296,21 @@ button:hover,
     gap: 4px;
   }
 }
+#handoff {
+  margin-top: 16px;
+  color: #45475a;
+  font-size: 14px;
+}
+#handoff a,
+summary {
+  cursor: pointer;
+  color: #4656a5;
+  padding: 12px 8px;
+}
+#launch:not([hidden]) {
+  display: block;
+  border: 1px solid #77798b;
+  border-radius: 28px;
+  text-decoration: none;
+  font-weight: 600;
+}
