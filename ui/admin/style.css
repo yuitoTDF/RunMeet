@@ -1,2 +1,147 @@
-@import url('/shared/theme.css');
-body{margin:0;background:#f8f9fd;color:#1a1b20;font-family:Inter,system-ui,sans-serif}.shell{max-width:1120px;margin:auto;padding:56px 28px}header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:38px}h1{font-size:42px;letter-spacing:-.04em;margin:10px 0 8px}.eyebrow,.label{font-size:12px;font-weight:800;letter-spacing:.14em;color:#5361ad}.status{background:#e4f5e9;padding:10px 14px;border-radius:999px;color:#24683c;font-size:13px}.status i{display:inline-block;width:8px;height:8px;background:#31a354;border-radius:50%;margin-right:7px}.grid{display:grid;grid-template-columns:1.45fr .9fr;gap:20px}.card{background:white;border:1px solid #e4e5ec;border-radius:28px;padding:28px;box-shadow:0 8px 30px #2222}.hero{min-height:260px}.qr{text-align:center}.qrbox{}.qr img{max-width:300px;width:100%;image-rendering:pixelated}.empty{height:260px;display:grid;place-items:center;background:#f4f5fa;border-radius:20px;color:#787982}.actions{display:flex;gap:10px;align-items:center;margin-top:34px}input{flex:1;border:1px solid #c8c9d2;border-radius:14px;padding:14px 16px;font-size:15px}button{border:0;border-radius:20px;padding:14px 20px;background:#4656a5;color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.4}.outline{background:white;color:#41424a;border:1px solid #c8c9d2}code{display:block;word-break:break-all;text-align:left;margin-top:15px;font-size:11px;color:#62636d}.participants{grid-column:1/-1}.names{display:flex;gap:12px;flex-wrap:wrap}.name{padding:10px 15px;border-radius:99px;background:#eef0ff;color:#3d468e}.muted{color:#888}@media(max-width:760px){.grid{grid-template-columns:1fr}header{display:block}.actions{flex-wrap:wrap}input{flex-basis:100%}}
+@import url("/shared/theme.css");
+body {
+  margin: 0;
+  background: #f8f9fd;
+  color: #1a1b20;
+  font-family: Inter, system-ui, sans-serif;
+}
+.shell {
+  max-width: 1120px;
+  margin: auto;
+  padding: 56px 28px;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 38px;
+}
+h1 {
+  font-size: 42px;
+  letter-spacing: -0.04em;
+  margin: 10px 0 8px;
+}
+.eyebrow,
+.label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #5361ad;
+}
+.status {
+  background: #e4f5e9;
+  padding: 10px 14px;
+  border-radius: 999px;
+  color: #24683c;
+  font-size: 13px;
+}
+.status i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #31a354;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1.45fr 0.9fr;
+  gap: 20px;
+}
+.card {
+  background: white;
+  border: 1px solid #e4e5ec;
+  border-radius: 28px;
+  padding: 28px;
+  box-shadow: 0 8px 30px #2222;
+}
+.hero {
+  min-height: 260px;
+}
+.qr {
+  text-align: center;
+}
+.qrbox {
+}
+.qr img {
+  max-width: 300px;
+  width: 100%;
+  image-rendering: pixelated;
+}
+.empty {
+  height: 260px;
+  display: grid;
+  place-items: center;
+  background: #f4f5fa;
+  border-radius: 20px;
+  color: #787982;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 34px;
+}
+input {
+  flex: 1;
+  border: 1px solid #c8c9d2;
+  border-radius: 14px;
+  padding: 14px 16px;
+  font-size: 15px;
+}
+button {
+  border: 0;
+  border-radius: 20px;
+  padding: 14px 20px;
+  background: #4656a5;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.4;
+}
+.outline {
+  background: white;
+  color: #41424a;
+  border: 1px solid #c8c9d2;
+}
+code {
+  display: block;
+  word-break: break-all;
+  text-align: left;
+  margin-top: 15px;
+  font-size: 11px;
+  color: #62636d;
+}
+.participants {
+  grid-column: 1/-1;
+}
+.names {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.name {
+  padding: 10px 15px;
+  border-radius: 99px;
+  background: #eef0ff;
+  color: #3d468e;
+}
+.muted {
+  color: #888;
+}
+@media (max-width: 760px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  header {
+    display: block;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  input {
+    flex-basis: 100%;
+  }
+}

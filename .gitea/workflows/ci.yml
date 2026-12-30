@@ -1,28 +1,27 @@
-name: ci
+name: RunMeet
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
-  tags: ['v*']
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: {go-version: '1.24'}
-      - run: gofmt -l . && test -z "$(gofmt -l .)"
-      - run: go test ./...
-      - run: go vet ./...
-      - run: go build ./cmd/server
-  release:
-    if: startsWith(gitea.ref, 'refs/tags/v')
-    needs: verify
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: {go-version: '1.24'}
-      - run: VERSION=${GITHUB_REF_NAME#v} make build
-      - uses: actions/upload-artifact@v4
-        with: {name: RunMeet-${{ gitea.ref_name }}, path: dist}
+        with:
+          go-version: '1.26.x'
+      - run: test -z "$(gofmt -l cmd ui)"
+      - run: make test build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - name: Publish binaries
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: bash release.sh

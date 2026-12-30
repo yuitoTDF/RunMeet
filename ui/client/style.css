@@ -1,1 +1,298 @@
-@import url('/shared/theme.css');body{margin:0;background:#f7f8fc;color:#1a1b20;font-family:Inter,system-ui,sans-serif}.app{max-width:1280px;margin:auto;padding:28px}.connect{max-width:560px;margin:7vh auto;text-align:center}.brand{font-weight:900;letter-spacing:.12em;color:#4656a5}.brand span{color:#1a1b20}h1{font-size:42px;margin:22px 0 8px}.scan{height:260px;background:#202126;border-radius:28px;margin:28px 0;position:relative;overflow:hidden}.scan video{width:100%;height:100%;object-fit:cover}.reticle{position:absolute;inset:46px;border:2px solid #aab7ff;border-radius:18px}.manual{display:flex;gap:8px}.manual input,.chat input{min-width:0;flex:1;padding:14px;border:1px solid #c8c9d2;border-radius:14px}.manual button,.chat button{border:0;background:#4656a5;color:#fff;border-radius:18px;padding:0 18px;font-weight:700}.textbtn{margin-top:18px;border:0;background:none;color:#4656a5}.top{display:flex;align-items:center;gap:22px;padding:10px 0 20px}.top strong{font-size:20px;margin-right:auto}.danger{border:0;background:#a42b3a;color:#fff;border-radius:18px;padding:10px 18px}.stage{display:grid;grid-template-columns:1fr 330px;gap:18px}.tiles{background:#191a1f;min-height:62vh;border-radius:26px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.self{background:#27282e;border-radius:18px;overflow:hidden;position:relative;min-height:180px}.self video{width:100%;height:100%;object-fit:cover}.self span{position:absolute;bottom:10px;left:12px;color:#fff}.stage aside{background:#fff;border:1px solid #e1e2e9;border-radius:26px;padding:18px;display:flex;flex-direction:column}.paneltitle{font-weight:800}.messages{flex:1;min-height:300px;padding:18px 0}.message{background:#eef0ff;border-radius:12px;padding:9px;margin:7px 0}.chat{display:flex;gap:6px}.drop{display:block;margin-top:12px;text-align:center;background:#eef0ff;color:#4656a5;border-radius:15px;padding:13px;cursor:pointer}.controls{display:flex;justify-content:center;gap:10px;padding:20px;flex-wrap:wrap}.controls button{border:1px solid #c6c7d1;background:#fff;border-radius:22px;padding:12px 16px}.controls button.on{background:#4656a5;color:#fff}@media(max-width:800px){.stage{grid-template-columns:1fr}.stage aside{min-height:260px}}
+@import url("/shared/theme.css");
+body {
+  margin: 0;
+  background: #f7f8fc;
+  color: #1a1b20;
+  font-family: Inter, system-ui, sans-serif;
+}
+.app {
+  max-width: 1280px;
+  margin: auto;
+  padding: 28px;
+}
+.connect {
+  max-width: 560px;
+  margin: 7vh auto;
+  text-align: center;
+}
+.brand {
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #4656a5;
+}
+.brand span {
+  color: #1a1b20;
+}
+h1 {
+  font-size: 42px;
+  margin: 22px 0 8px;
+}
+.scan {
+  height: 260px;
+  background: #202126;
+  border-radius: 28px;
+  margin: 28px 0;
+  position: relative;
+  overflow: hidden;
+}
+.scan video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.reticle {
+  position: absolute;
+  inset: 46px;
+  border: 2px solid #aab7ff;
+  border-radius: 18px;
+}
+.manual {
+  display: flex;
+  gap: 8px;
+}
+.manual input,
+.chat input {
+  min-width: 0;
+  flex: 1;
+  padding: 14px;
+  border: 1px solid #c8c9d2;
+  border-radius: 14px;
+}
+.manual button,
+.chat button {
+  border: 0;
+  background: #4656a5;
+  color: #fff;
+  border-radius: 18px;
+  padding: 0 18px;
+  font-weight: 700;
+}
+.textbtn {
+  margin-top: 18px;
+  border: 0;
+  background: none;
+  color: #4656a5;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 10px 0 20px;
+}
+.top strong {
+  font-size: 20px;
+  margin-right: auto;
+}
+.danger {
+  border: 0;
+  background: #a42b3a;
+  color: #fff;
+  border-radius: 18px;
+  padding: 10px 18px;
+}
+.stage {
+  display: grid;
+  grid-template-columns: 1fr 330px;
+  gap: 18px;
+}
+.tiles {
+  background: #191a1f;
+  min-height: 62vh;
+  border-radius: 26px;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.self {
+  background: #27282e;
+  border-radius: 18px;
+  overflow: hidden;
+  position: relative;
+  min-height: 180px;
+}
+.self video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.self span {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  color: #fff;
+}
+.stage aside {
+  background: #fff;
+  border: 1px solid #e1e2e9;
+  border-radius: 26px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+}
+.paneltitle {
+  font-weight: 800;
+}
+.messages {
+  flex: 1;
+  min-height: 300px;
+  padding: 18px 0;
+}
+.message {
+  background: #eef0ff;
+  border-radius: 12px;
+  padding: 9px;
+  margin: 7px 0;
+}
+.chat {
+  display: flex;
+  gap: 6px;
+}
+.drop {
+  display: block;
+  margin-top: 12px;
+  text-align: center;
+  background: #eef0ff;
+  color: #4656a5;
+  border-radius: 15px;
+  padding: 13px;
+  cursor: pointer;
+}
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  flex-wrap: wrap;
+}
+.controls button {
+  border: 1px solid #c6c7d1;
+  background: #fff;
+  border-radius: 22px;
+  padding: 12px 16px;
+}
+.controls button.on {
+  background: #4656a5;
+  color: #fff;
+}
+@media (max-width: 800px) {
+  .stage {
+    grid-template-columns: 1fr;
+  }
+  .stage aside {
+    min-height: 260px;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+.connect {
+  background: white;
+  border-radius: 32px;
+  padding: 36px;
+  box-shadow: 0 3px 12px #26325610;
+}
+.connect > input {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  margin: 16px 0;
+  border: 1px solid #747782;
+  border-radius: 12px;
+}
+.connect button,
+.connect label {
+  display: inline-block;
+  background: #e0e4ff;
+  color: #24316f;
+  border: 0;
+  border-radius: 40px;
+  padding: 12px 20px;
+  margin: 4px;
+}
+.connect #join {
+  width: 100%;
+  margin: 0;
+  background: #4656a5;
+  color: white;
+}
+button {
+  cursor: pointer;
+}
+button:hover,
+.drop:hover {
+  filter: brightness(0.94);
+}
+#status {
+  color: #a42b3a;
+}
+.self video,
+.self canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.self canvas {
+  touch-action: none;
+  pointer-events: none;
+}
+.drawing canvas {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.self span {
+  pointer-events: none;
+  background: #151623ac;
+  border-radius: 20px;
+  padding: 6px 12px;
+}
+.tiles {
+  grid-auto-rows: minmax(200px, 1fr);
+}
+.self.present {
+  grid-column: 1/-1;
+  min-height: 50vh;
+  order: -1;
+}
+.messages {
+  overflow: auto;
+  max-height: 56vh;
+  overflow-wrap: anywhere;
+}
+.controls button.on {
+  background: #dce1ff;
+  color: #19295e;
+}
+#record.on {
+  background: #ba1a1a;
+  color: white;
+}
+.top {
+  flex-wrap: wrap;
+}
+.top strong {
+  overflow-wrap: anywhere;
+}
+.stage > * {
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  .app {
+    padding: 10px;
+  }
+  .connect {
+    padding: 24px 14px;
+  }
+  .tiles {
+    grid-template-columns: 1fr;
+  }
+  .controls {
+    position: sticky;
+    bottom: 0;
+    background: #f7f8fc;
+    padding: 10px;
+    gap: 4px;
+  }
+}

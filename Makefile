@@ -1,16 +1,13 @@
-VERSION ?= 0.1.0
+VERSION ?= $(shell cat VERSION)
 LDFLAGS=-s -w -X runmeet/ui.Version=$(VERSION)
-.PHONY: build test release docker
+EXT=$(if $(filter windows,$(GOOS)),.exe,)
+.PHONY: build test docker
 build:
 	mkdir -p dist
-	go build -trimpath -ldflags '$(LDFLAGS)' -o dist/runmeet-server ./cmd/server
-	cp -r ui dist/ui
-
+	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/runmeet-server$(EXT) ./cmd/server
+	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/runmeet-client$(EXT) ./cmd/client
 test:
-	go test ./...
-
-release: build
-	docker build --build-arg VERSION=$(VERSION) -t runmeet:$(VERSION) .
-
+	go test -race ./...
+	go vet ./...
 docker:
 	docker build --build-arg VERSION=$(VERSION) -t runmeet:$(VERSION) .

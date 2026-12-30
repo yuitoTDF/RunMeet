@@ -27,7 +27,7 @@ func Serve(addr, app string, m *http.ServeMux) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' ws://"+addr+"; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob: ws://"+addr+"; frame-ancestors 'none'; base-uri 'none'")
 		m.ServeHTTP(w, r)
 	})}
 	log.Printf("RunMeet %s http://%s", Version, addr)
