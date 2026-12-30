@@ -12,8 +12,7 @@ jobs:
     runs-on: latest
     timeout-minutes: 40
     env:
-      HTTPS_PROXY: ${{ vars.BUILD_PROXY }}
-      NO_PROXY: localhost,127.0.0.1,192.168.10.100
+      GOPROXY: https://goproxy.cn|https://goproxy.io|https://proxy.golang.org
     steps:
       - uses: actions/checkout@v4
       - name: Go toolchain
