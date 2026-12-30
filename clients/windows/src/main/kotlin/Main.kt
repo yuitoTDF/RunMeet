@@ -2,13 +2,11 @@ package dev.runmeet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import dev.onvoid.webrtc.media.FourCC
@@ -25,7 +23,6 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.client.j2se.BufferedImageLuminanceSource
-import org.json.*
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg.HKEY_CURRENT_USER
 import java.nio.file.Path
@@ -55,15 +52,20 @@ private class VideoPixels {
 }
 
 @Composable private fun Picture(track: VideoTrack, peer: Meeting.Peer? = null) {
+    val zoom = remember(track, peer?.sharing) { if (peer?.sharing == true) ShareZoom() else null }
     var image by remember(track) { mutableStateOf<ImageBitmap?>(null) }
-    DisposableEffect(track) {
+    DisposableEffect(track, zoom) {
         val busy = AtomicBoolean()
         val renderer = VideoPixels()
         val sink = VideoTrackSink { frame ->
             try {
                 if (!busy.compareAndSet(false,true)) return@VideoTrackSink
                 val result = renderer.render(frame.buffer)
-                ui { image = result; busy.set(false) }
+                ui {
+                    zoom?.frame(result.width, result.height)
+                    image = result
+                    busy.set(false)
+                }
             } catch (e: Exception) { busy.set(false) }
             finally { frame.release() }
         }
@@ -71,30 +73,17 @@ private class VideoPixels {
         onDispose { runCatching { track.removeSink(sink) } }
     }
     val img = image ?: return
-    var picking by remember(track) { mutableStateOf(false) }
-    if (peer != null && peer.canCrop) {
-        Row {
-            TextButton(onClick = { picking = !picking }) { Text(if (picking) "拖动框选" else "框选高清") }
-            TextButton(onClick = { picking = false; peer.send(JSONObject().put("roi", JSONObject.NULL)) }) { Text("恢复全景") }
-        }
+    if (zoom == null) {
+        Image(img, "视频", Modifier.fillMaxWidth().aspectRatio(img.width.toFloat() / img.height))
+        return
     }
-    var start by remember { mutableStateOf(Offset.Zero) }
-    var end by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxWidth().aspectRatio(img.width.toFloat()/img.height)) {
-        Image(img, "视频", Modifier.fillMaxSize())
-        if (picking && peer != null) Canvas(Modifier.fillMaxSize().pointerInput(track) {
-            detectDragGestures(onDragStart = { start = it; end = it }, onDragEnd = {
-                val a = minOf(start.x,end.x)/size.width
-                val b = minOf(start.y,end.y)/size.height
-                val w = kotlin.math.abs(start.x-end.x)/size.width
-                val h = kotlin.math.abs(start.y-end.y)/size.height
-                if (w >= .05f && h >= .05f) peer.send(JSONObject().put("roi", JSONArray(listOf(a,b,w,h))))
-                picking = false
-            }) { change, _ ->
-                change.consume()
-                end = Offset(change.position.x.coerceIn(0f,size.width.toFloat()),change.position.y.coerceIn(0f,size.height.toFloat()))
-            }
-        }) { drawRect(Color(0x665566FF), Offset(minOf(start.x,end.x),minOf(start.y,end.y)), androidx.compose.ui.geometry.Size(kotlin.math.abs(end.x-start.x),kotlin.math.abs(end.y-start.y))) }
+    var preview by remember(zoom) { mutableStateOf<ImageBitmap?>(null) }
+    if (peer != null && peer.canCrop) zoom.Sync(peer::requestZoom) { preview = image }
+    Box(Modifier.fillMaxWidth().aspectRatio(zoom.aspect).shareGestures(zoom)) {
+        if (zoom.received.scale > 1f) preview?.let {
+            Image(it, null, Modifier.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
+        }
+        Image(img, "共享屏幕", Modifier.fillMaxSize().shareLayer(zoom), contentScale = ContentScale.FillBounds)
     }
 }
 

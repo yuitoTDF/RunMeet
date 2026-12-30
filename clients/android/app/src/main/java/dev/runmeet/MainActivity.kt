@@ -71,7 +71,15 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick={leave("")}) { Text("离开") }
                     } }
                     if(cam) item { Picture(video) }
-                    items(peers.keys.toList(),key={it}) { id -> peers[id]?.let { Text(it.label); Picture(it.selected) } }
+                    items(peers.keys.toList(), key = { it }) { id ->
+                        peers[id]?.let { link ->
+                            Text(link.label + if (link.sharing) " · 屏幕共享" else "")
+                            link.selected?.let { track ->
+                                if (link.sharing) SharedScreen(track, egl.eglBaseContext, link.canCrop, link::requestZoom)
+                                else Picture(track)
+                            }
+                        }
+                    }
                     item { OutlinedTextField(chat,{chat=it.take(1000)},label={Text("消息")});Button(onClick={if(chat.isNotBlank()){broadcast(JSONObject().put("text",chat));messages.add("我：$chat");chat=""}}){Text("发送")} }
                     items(messages.reversed()) { Text(it) }
                 }
@@ -131,6 +139,10 @@ class MainActivity : ComponentActivity() {
     }
     private inner class Link(val id:String,val label:String):PeerConnection.Observer,DataChannel.Observer {
         var selected by mutableStateOf<VideoTrack?>(null)
+        var sharing by mutableStateOf(false)
+        var canCrop by mutableStateOf(false)
+        // Calling getTransceivers again disposes all previous receiver tracks on Android.
+        private var channels = emptyList<RtpTransceiver>()
         val pc=factory.createPeerConnection(PeerConnection.RTCConfiguration(ice).apply { sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN },this)!!
         val dc=pc.createDataChannel("room",DataChannel.Init().apply { negotiated=true;this.id=0 })
         var closed=false
@@ -140,7 +152,13 @@ class MainActivity : ComponentActivity() {
         init { dc.registerObserver(this) }
         fun post(f:()->Unit){handler.post { if(!closed)f() }}
         fun close(){closed=true;dc.unregisterObserver();dc.dispose();pc.dispose()}
-        fun attach(){pc.transceivers.take(3).forEachIndexed { i,t->t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);t.sender.setTrack(when(i){0->audio;1->video;else->null},false) }}
+        fun attach() {
+            if (channels.isEmpty()) channels = pc.transceivers.take(3)
+            channels.forEachIndexed { i, t ->
+                t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+                if (i < 2) t.sender.setTrack(if (i == 0) audio else video, false)
+            }
+        }
         fun offer(){pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO);repeat(2){pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO)};attach();pc.createOffer(observer(),MediaConstraints())}
         fun relay(data:JSONObject){socket?.send(JSONObject().put("to",id).put("data",data).toString())}
         fun observer(done:()->Unit={}):SdpObserver=object:SdpObserver {
@@ -156,9 +174,29 @@ class MainActivity : ComponentActivity() {
                 if(type==SessionDescription.Type.OFFER){attach();pc.createAnswer(observer(),MediaConstraints())};select()
             },SessionDescription(type,it.optString("sdp"))) }
         }
-        fun select(){val index=if(media.optBoolean(2))2 else if(media.optBoolean(1))1 else return run { selected=null };selected=pc.transceivers.getOrNull(index)?.receiver?.track() as? VideoTrack}
+        fun select() {
+            sharing = media.optBoolean(2)
+            val index = if (sharing) 2 else if (media.optBoolean(1)) 1 else -1
+            selected = channels.getOrNull(index)?.receiver?.track() as? VideoTrack
+        }
+        fun requestZoom(message: JSONObject) {
+            if (!closed && sharing && canCrop) send(message)
+        }
         fun send(j:JSONObject){if(dc.state()==DataChannel.State.OPEN)dc.send(DataChannel.Buffer(ByteBuffer.wrap(j.toString().toByteArray()),false))}
-        override fun onMessage(b:DataChannel.Buffer){if(b.binary)return;val bytes=ByteArray(b.data.remaining());b.data.get(bytes);post { val j=runCatching { JSONObject(String(bytes)) }.getOrNull()?:return@post;j.optJSONArray("media")?.let {media=it;select()};if(j.has("text"))messages.add("$label：${j.optString("text")}") }}
+        override fun onMessage(b: DataChannel.Buffer) {
+            if (b.binary) return
+            val bytes = ByteArray(b.data.remaining())
+            b.data.get(bytes)
+            post {
+                val j = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return@post
+                j.optJSONArray("media")?.let {
+                    media = it
+                    canCrop = j.optBoolean("canCrop")
+                    select()
+                }
+                if (j.has("text")) messages.add("$label：${j.optString("text")}")
+            }
+        }
         override fun onStateChange()=post {send(state())}
         override fun onBufferedAmountChange(v:Long){}
         override fun onIceCandidate(c:IceCandidate)=post {relay(JSONObject().put("candidate",JSONObject().put("candidate",c.sdp).put("sdpMid",c.sdpMid).put("sdpMLineIndex",c.sdpMLineIndex)))}
