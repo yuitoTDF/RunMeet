@@ -227,7 +227,7 @@ function connect({ id, name }, caller) {
   peers.set(id, p);
   count();
   const send = (data) => socket.send(JSON.stringify({ to: id, data }));
-  const tx = ["audio", "video", "video"].map((kind, i) =>
+  const tx = !caller ? [] : ["audio", "video", "video"].map((kind, i) =>
     pc.addTransceiver(tracks[i] || kind, {
       direction: "sendrecv",
       sendEncodings: [{ maxBitrate: [48000, 650000, 1300000][i] }],
@@ -246,7 +246,7 @@ function connect({ id, name }, caller) {
       name + (!mic ? " · 静音" : "") + (p.recording ? " · 录制中" : "");
   }
   pc.ontrack = (e) => {
-    const i = tx.indexOf(e.transceiver);
+    const i = pc.getTransceivers().indexOf(e.transceiver);
     remote[i] = e.track;
     if (!i) {
       stream.addTrack(e.track);
@@ -273,6 +273,13 @@ function connect({ id, name }, caller) {
       await pc.setRemoteDescription(m.sdp);
       for (const c of pending.splice(0)) await pc.addIceCandidate(c);
       if (m.sdp.type === "offer") {
+        if (!tx.length) {
+          tx.push(...pc.getTransceivers());
+          for (const [i,t] of tx.entries()) {
+            t.direction="sendrecv";
+            await t.sender.replaceTrack(tracks[i]);
+          }
+        }
         await pc.setLocalDescription(await pc.createAnswer());
         send({ sdp: pc.localDescription });
       }
@@ -384,7 +391,7 @@ async function setTrack(i, t) {
       : ["打开麦克风", "打开摄像头", "共享屏幕"]
   )[i];
   await Promise.all(
-    [...peers.values()].map((p) => p.tx[i].sender.replaceTrack(t)),
+    [...peers.values()].map((p) => p.tx[i]?.sender.replaceTrack(t)),
   );
   broadcast(state());
 }
