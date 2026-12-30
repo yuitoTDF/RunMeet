@@ -76,10 +76,17 @@ func bridge(w http.ResponseWriter, r *http.Request) {
 	go pipe(local, remote)
 	pipe(remote, local)
 }
+
+var openWindow = func(string) {}
+
 func main() {
 	port := flag.String("port", "8091", "loopback port")
 	flag.Parse()
 	m := http.NewServeMux()
 	m.HandleFunc("/bridge", bridge)
+	if _, err := net.LookupPort("tcp", *port); err != nil {
+		panic(err)
+	}
+	go openWindow("127.0.0.1:" + *port)
 	ui.Serve("127.0.0.1:"+*port, "client", m)
 }

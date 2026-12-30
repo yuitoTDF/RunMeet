@@ -1,8 +1,9 @@
 set -euo pipefail
 v=$(cat VERSION)
 [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && $GITHUB_REF_NAME == v$v ]]
-: "${TOKEN:?configure RELEASE_TOKEN}"
+: "${TOKEN:?missing job token}"
 mkdir -p dist/release
+cp android/app/build/outputs/apk/debug/app-debug.apk "dist/release/runmeet-$v-android-debug.apk"
 for pair in linux-amd64 windows-amd64 darwin-arm64 linux-arm64; do
  export GOOS=${pair%-*} GOARCH=${pair#*-}
  make build

@@ -3,3 +3,7 @@
 *.key
 *.pem
 .env
+android/.gradle/
+android/**/build/
+android/local.properties
+*.jks

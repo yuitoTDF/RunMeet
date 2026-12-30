@@ -3,26 +3,37 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  workflow_dispatch:
   pull_request:
+permissions:
+  contents: write
 jobs:
   verify:
     runs-on: latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.x'
+      - name: Go toolchain
+        run: |
+          set -eu
+          curl -fSL --retry 2 --max-time 180 https://dl.google.com/go/go1.26.2.linux-amd64.tar.gz -o /tmp/runmeet-go.tar.gz
+          tar -C /tmp -xzf /tmp/runmeet-go.tar.gz
+          echo /tmp/go/bin >> "$GITHUB_PATH"
       - run: test -z "$(gofmt -l cmd ui)"
       - run: make test build
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+      - run: GOOS=windows GOARCH=amd64 make build
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: bash android/gradlew -p android :app:assembleDebug
       - name: Publish binaries
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
         run: bash release.sh
