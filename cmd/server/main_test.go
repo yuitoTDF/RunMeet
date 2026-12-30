@@ -32,6 +32,9 @@ func TestLifecycle(t *testing.T) {
 	if call("/address?address=203.0.113.3:443", true) != 200 || currentCert.Load().Leaf.VerifyHostname("203.0.113.3") != nil {
 		t.Fatal("address certificate")
 	}
+	if currentCert.Load().Leaf.Issuer.String() == "" {
+		t.Fatal("JDK rejects certificates with an empty issuer")
+	}
 	if call("/start?title=test", false) != 401 || call("/start?title=test", true) != 200 || call("/start?title=other", true) != 409 {
 		t.Fatal("start")
 	}
