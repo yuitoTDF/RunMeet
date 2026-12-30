@@ -1,11 +1,17 @@
 VERSION ?= $(shell cat VERSION)
 LDFLAGS=-s -w -X runmeet/ui.Version=$(VERSION)
-EXT=$(if $(filter windows,$(GOOS)),.exe,)
-.PHONY: build test docker
-build:
-	mkdir -p dist
-	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/runmeet-server$(EXT) ./cmd/server
-	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/runmeet-client$(EXT) ./cmd/client
+.PHONY: build test docker website server windows android
+build: server website
+server:
+	mkdir -p dist/server
+	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o dist/server/runmeet-server$(if $(filter windows,$(GOOS)),.exe,) ./cmd/server
+website:
+	mkdir -p dist/website
+	cp website/* ui/shared/theme.css dist/website/
+windows:
+	bash android/gradlew -p windows bundle
+android:
+	bash android/gradlew -p android :app:assembleDebug
 test:
 	go test -race ./...
 	go vet ./...

@@ -8,7 +8,26 @@ on:
 permissions:
   contents: read
 jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and launch Windows client
+        shell: pwsh
+        run: ./windows/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/runmeet-windows.zip
+          if-no-files-found: error
+          compression-level: 0
   build:
+    needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -26,7 +45,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify and test desktop clients
+      - name: Verify server and static website
         run: |
           test -z "$(gofmt -l cmd ui)"
           make test build
@@ -34,10 +53,16 @@ jobs:
           npx playwright install --with-deps chromium
           npm test
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Build Android
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           bash android/gradlew -p android :app:assembleDebug
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
       - name: Cross compile and checksum
         run: bash release.sh
       - uses: actions/upload-artifact@v4

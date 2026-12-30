@@ -14,6 +14,7 @@ android {
   versionCode parts[0]*1000000+parts[1]*1000+parts[2]
  }
  buildFeatures { compose true }
+ sourceSets.main.java.srcDir('../../native')
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget='17' }
 }

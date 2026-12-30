@@ -1,9 +1,0 @@
-runmeet.stream {
-    handle /downloads/* {
-        root * /srv/runmeet
-        file_server
-    }
-    handle {
-        reverse_proxy 127.0.0.1:8092
-    }
-}

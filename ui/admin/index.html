@@ -12,11 +12,21 @@
         <div>
           <span class="eyebrow">RUNMEET / ADMIN</span>
           <h1>会议控制台</h1>
-          <p>在本机开启会议，参会者使用二维码直连公网服务端。</p>
+          <p>配置参会者使用的公网地址，开启会议后分享二维码。</p>
         </div>
-        <span class="status"><i></i>本机管理</span>
+        <button id="logout" class="outline" hidden>退出管理</button>
       </header>
-      <section class="grid">
+      <form class="card" id="login">
+        <label for="key">管理密钥</label>
+        <div class="actions"><input id="key" type="password" autocomplete="current-password" required placeholder="服务端数据目录中的 admin.key"/><button>登录</button></div>
+      </form>
+      <p id="error" role="alert"></p>
+      <section class="grid" hidden>
+        <form id="settings" class="card">
+          <label for="address">公网 IPv4 和端口</label>
+          <p>填写参会者能访问的地址，例如 203.0.113.10:8443。端口映射时填写外部端口。会议期间不可修改。</p>
+          <div class="actions"><input required id="address" placeholder="IPv4:端口"/><button id="save">保存地址</button></div>
+        </form>
         <article class="card hero">
           <div class="label">会议状态</div>
           <h2 id="state">尚未开启会议</h2>

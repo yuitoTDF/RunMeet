@@ -17,10 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
-import java.security.MessageDigest
-import java.security.cert.X509Certificate
-import java.security.cert.CertificateException
-import javax.net.ssl.*
 import okhttp3.*
 import org.json.*
 import org.webrtc.*
@@ -114,21 +110,9 @@ class MainActivity : ComponentActivity() {
     private fun broadcast(json:JSONObject)=peers.values.forEach { it.send(json) }
     private fun joinRoom(){
         require(nick.isNotBlank())
-        val (_,addr,token,pin)=Regex("runmeet://([0-9.]+:[0-9]{1,5})/([A-Za-z0-9_-]{32})#([0-9a-f]{64})").matchEntire(invite.removePrefix("https://runmeet.stream/#"))!!.groupValues
-        val trust=object:X509TrustManager {
-            override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
-            override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}
-            override fun checkServerTrusted(chain:Array<X509Certificate>,authType:String){
-                val actual=MessageDigest.getInstance("SHA-256").digest(chain.first().encoded).joinToString(""){"%02x".format(it)}
-                if(actual!=pin)throw CertificateException("fingerprint")
-            }
-        }
-        val tls=SSLContext.getInstance("TLS").apply { init(null,arrayOf(trust),null) }
-        val client=OkHttpClient.Builder().sslSocketFactory(tls.socketFactory,trust).followRedirects(false).build()
-        val req=Request.Builder().url("wss://$addr/join").header("Authorization","Bearer $token").build()
         socket?.cancel();status="正在连接…"
         val user=nick.trim();val saved=invite
-        socket=client.newWebSocket(req,object:WebSocketListener(){
+        socket=connect(saved,object:WebSocketListener(){
             override fun onOpen(ws:WebSocket,response:Response){ws.send(JSONObject().put("name",user).toString())}
             override fun onFailure(ws:WebSocket,t:Throwable,response:Response?){handler.post { if(socket===ws)leave("会议已结束或连接失败") }}
             override fun onClosing(ws:WebSocket,code:Int,reason:String){handler.post { if(socket===ws)leave("会议结束") }}

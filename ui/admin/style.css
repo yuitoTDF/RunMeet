@@ -28,21 +28,11 @@ h1 {
   letter-spacing: 0.14em;
   color: #5361ad;
 }
-.status {
-  background: #e4f5e9;
-  padding: 10px 14px;
-  border-radius: 999px;
-  color: #24683c;
-  font-size: 13px;
-}
-.status i {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  background: #31a354;
-  border-radius: 50%;
-  margin-right: 7px;
-}
+[hidden] { display:none !important }
+#settings { grid-column: 1/-1 }
+#error { color:#ba1a1a }
+#login { max-width:560px }
+.card { min-width:0 }
 .grid {
   display: grid;
   grid-template-columns: 1.45fr 0.9fr;
@@ -78,11 +68,13 @@ h1 {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   margin-top: 34px;
 }
 input {
+  min-width: 0;
   flex: 1;
   border: 1px solid #c8c9d2;
   border-radius: 14px;

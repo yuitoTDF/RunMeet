@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -18,15 +19,22 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"runmeet/ui"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-var public = flag.String("public", "", "IPv4:port")
-var admin = flag.String("admin-port", "8090", "local console port")
+var listen = flag.Int("port", 8443, "HTTPS management and WSS port")
+var data = flag.String("data", "runmeet-data", "server configuration directory")
+var address, adminKey string
+var currentCert atomic.Pointer[tls.Certificate]
+var customCert *x509.Certificate
 var turnPort = flag.Int("turn", 3478, "UDP TURN port; 0 disables")
 var mu sync.Mutex
 var pin, token, title, host string
@@ -48,14 +56,21 @@ func secret() string {
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
 }
-func cert() tls.Certificate {
+func cert(ip string) (*tls.Certificate, error) {
 	k, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	must(e)
-	t := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(2, 0, 0), IPAddresses: []net.IP{net.ParseIP(host)}, KeyUsage: x509.KeyUsageDigitalSignature}
+	if e != nil {
+		return nil, e
+	}
+	if ip == "" {
+		ip = "127.0.0.1"
+	}
+	t := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(2, 0, 0), IPAddresses: []net.IP{net.ParseIP(ip)}, KeyUsage: x509.KeyUsageDigitalSignature}
 	der, e := x509.CreateCertificate(rand.Reader, t, t, &k.PublicKey, k)
-	must(e)
-	pin = fmt.Sprintf("%x", sha256.Sum256(der))
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}
+	if e != nil {
+		return nil, e
+	}
+	leaf, err := x509.ParseCertificate(der)
+	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k, Leaf: leaf}, err
 }
 func must(e error) {
 	if e != nil {
@@ -66,7 +81,7 @@ func invite() string {
 	if token == "" {
 		return ""
 	}
-	return "https://runmeet.stream/#runmeet://" + *public + "/" + token + "#" + pin
+	return "https://runmeet.stream/#runmeet://" + address + "/" + token + "#" + pin
 }
 func end() {
 	for _, p := range peers {
@@ -77,15 +92,28 @@ func end() {
 	title = ""
 }
 func console(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-RunMeet") != "1" {
-		http.Error(w, "local", 403)
+	if adminKey == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+adminKey)) != 1 {
+		http.Error(w, "管理密钥无效", 401)
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if r.Method == "POST" {
 		switch r.URL.Path {
+		case "/address":
+			if token != "" {
+				http.Error(w, "请先结束当前会议", 409)
+				return
+			}
+			if err := configure(r.URL.Query().Get("address"), true); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
 		case "/start":
+			if address == "" {
+				http.Error(w, "请先保存公网地址", 409)
+				return
+			}
 			if token != "" {
 				http.Error(w, "已有会议", 409)
 				return
@@ -118,7 +146,8 @@ func console(w http.ResponseWriter, r *http.Request) {
 		}
 		img = base64.StdEncoding.EncodeToString(b)
 	}
-	json.NewEncoder(w).Encode(map[string]any{"url": invite(), "qr": img, "names": names, "title": title, "address": *public, "id": token, "until": until})
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"url": invite(), "qr": img, "names": names, "title": title, "address": address, "id": token, "until": until})
 }
 func (p *peer) send(v any) {
 	b, _ := json.Marshal(v)
@@ -148,9 +177,13 @@ func (p *peer) write() {
 		}
 	}
 }
+
+const site = "https://runmeet.stream"
+
 func join(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
-	if token == "" || time.Now().After(until) || r.Header.Get("Authorization") != "Bearer "+token {
+	browser := r.Header.Get("Origin") == site
+	if token == "" || time.Now().After(until) || (!browser && r.Header.Get("Authorization") != "Bearer "+token) {
 		mu.Unlock()
 		http.Error(w, "invalid", 401)
 		return
@@ -162,15 +195,15 @@ func join(w http.ResponseWriter, r *http.Request) {
 	}
 	room := token
 	mu.Unlock()
-	c, e := new(websocket.Upgrader).Upgrade(w, r, nil)
+	c, e := (&websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return browser || r.Header.Get("Origin") == "" }}).Upgrade(w, r, nil)
 	if e != nil {
 		return
 	}
 	defer c.Close()
 	c.SetReadLimit(32768)
 	c.SetReadDeadline(time.Now().Add(8 * time.Second))
-	var hello struct{ Name string }
-	if c.ReadJSON(&hello) != nil || len(hello.Name) > 96 || strings.TrimSpace(hello.Name) == "" {
+	var hello struct{ Name, Token string }
+	if c.ReadJSON(&hello) != nil || (browser && hello.Token != room) || len(hello.Name) > 96 || strings.TrimSpace(hello.Name) == "" {
 		return
 	}
 	p := &peer{secret(), hello.Name, secret(), c, make(chan []byte, 128), make(chan struct{})}
@@ -235,13 +268,26 @@ func join(w http.ResponseWriter, r *http.Request) {
 		mu.Unlock()
 	}
 }
+
+type relayGenerator struct {
+	*turn.RelayAddressGeneratorPortRange
+}
+
+func (g relayGenerator) AllocatePacketConn(network string, port int) (net.PacketConn, net.Addr, error) {
+	mu.Lock()
+	gen := *g.RelayAddressGeneratorPortRange
+	gen.RelayAddress = net.ParseIP(host)
+	mu.Unlock()
+	return gen.AllocatePacketConn(network, port)
+}
+
 func relay() {
 	a := fmt.Sprintf("0.0.0.0:%d", *turnPort)
 	udp, e := net.ListenPacket("udp4", a)
 	must(e)
 	tcp, e := net.Listen("tcp4", a)
 	must(e)
-	gen := &turn.RelayAddressGeneratorPortRange{RelayAddress: net.ParseIP(host), Address: "0.0.0.0", MinPort: 50000, MaxPort: 50100}
+	gen := relayGenerator{&turn.RelayAddressGeneratorPortRange{RelayAddress: net.IPv4zero, Address: "0.0.0.0", MinPort: 50000, MaxPort: 50100}}
 	allow := func(_ net.Addr, ip net.IP) bool { return ip.IsGlobalUnicast() && !ip.IsPrivate() }
 	_, e = turn.NewServer(turn.ServerConfig{Realm: "runmeet", AuthHandler: func(user, realm string, _ net.Addr) ([]byte, bool) {
 		mu.Lock()
@@ -254,22 +300,91 @@ func relay() {
 	}, PacketConnConfigs: []turn.PacketConnConfig{{PacketConn: udp, RelayAddressGenerator: gen, PermissionHandler: allow}}, ListenerConfigs: []turn.ListenerConfig{{Listener: tcp, RelayAddressGenerator: gen, PermissionHandler: allow}}})
 	must(e)
 }
-func main() {
-	flag.Parse()
-	var port string
-	var e error
-	host, port, e = net.SplitHostPort(*public)
-	n, _ := strconv.Atoi(port)
-	if e != nil || net.ParseIP(host).To4() == nil || n < 1 || n > 65535 {
-		log.Fatal("-public IPv4:port required")
+
+// Called at startup or under mu between meetings. Publish only after persistence succeeds.
+func configure(value string, save bool) error {
+	ip := ""
+	if value != "" || save {
+		addr, err := netip.ParseAddrPort(value)
+		if err != nil || !addr.Addr().Is4() || addr.Port() == 0 || (!addr.Addr().IsGlobalUnicast() && !addr.Addr().IsLoopback()) {
+			return fmt.Errorf("请填写有效的 IPv4:端口")
+		}
+		ip = addr.Addr().String()
+		value = addr.String()
 	}
+	c := currentCert.Load()
+	if customCert != nil {
+		if ip != "" && customCert.VerifyHostname(ip) != nil {
+			return fmt.Errorf("TLS 证书未包含此 IP 地址")
+		}
+	} else if c == nil || ip != host {
+		var err error
+		c, err = cert(ip)
+		if err != nil {
+			return err
+		}
+	}
+	if save {
+		path := filepath.Join(*data, "address")
+		if os.WriteFile(path+".tmp", []byte(value), 0600) != nil || os.Rename(path+".tmp", path) != nil {
+			return fmt.Errorf("无法保存配置，请检查数据目录权限")
+		}
+	}
+	currentCert.Store(c)
+	pin = fmt.Sprintf("%x", sha256.Sum256(c.Certificate[0]))
+	host, address = ip, value
+	return nil
+}
+
+func handler() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /join", join)
+	for _, path := range []string{"POST /address", "POST /start", "POST /end", "GET /status"} {
+		m.HandleFunc(path, console)
+	}
+	return ui.Admin(m)
+}
+
+func main() {
+	chain := flag.String("cert", "", "public IP certificate chain PEM")
+	key := flag.String("key", "", "TLS private key PEM")
+	flag.Parse()
+	if *listen < 1 || *listen > 65535 {
+		log.Fatal("invalid -port")
+	}
+	must(os.MkdirAll(*data, 0700))
+	adminKey = os.Getenv("RUNMEET_ADMIN_KEY")
+	if adminKey == "" {
+		path := filepath.Join(*data, "admin.key")
+		b, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			b = []byte(secret())
+			must(os.WriteFile(path, b, 0600))
+		} else {
+			must(err)
+		}
+		adminKey = strings.TrimSpace(string(b))
+		log.Printf("管理密钥文件: %s", path)
+	}
+	if len(adminKey) < 20 || strings.TrimSpace(adminKey) != adminKey {
+		log.Fatal("管理密钥至少 20 个字符，首尾不能有空格")
+	}
+	if *chain != "" || *key != "" {
+		certificate, e := tls.LoadX509KeyPair(*chain, *key)
+		must(e)
+		customCert, e = x509.ParseCertificate(certificate.Certificate[0])
+		must(e)
+		currentCert.Store(&certificate)
+	}
+	b, err := os.ReadFile(filepath.Join(*data, "address"))
+	if !os.IsNotExist(err) {
+		must(err)
+	}
+	must(configure(strings.TrimSpace(string(b)), false))
 	if *turnPort > 0 {
 		relay()
 	}
-	m := http.NewServeMux()
-	m.HandleFunc("/join", join)
-	s := &http.Server{Addr: ":" + port, Handler: m, ReadHeaderTimeout: 5 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert()}}}
-	go func() { log.Fatal(s.ListenAndServeTLS("", "")) }()
+	s := &http.Server{Addr: fmt.Sprintf(":%d", *listen), Handler: handler(), ReadHeaderTimeout: 5 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return currentCert.Load(), nil }}}
 	go func() {
 		for range time.Tick(time.Second) {
 			mu.Lock()
@@ -279,9 +394,6 @@ func main() {
 			mu.Unlock()
 		}
 	}()
-	local := http.NewServeMux()
-	for _, path := range []string{"/start", "/end", "/status"} {
-		local.HandleFunc(path, console)
-	}
-	ui.Serve("127.0.0.1:"+*admin, "admin", local)
+	log.Printf("RunMeet %s 管理与信令 https://<服务端IP>:%d/ TLS SHA256: %s", ui.Version, *listen, pin)
+	log.Fatal(s.ListenAndServeTLS("", ""))
 }

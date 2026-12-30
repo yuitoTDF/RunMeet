@@ -1,21 +1,53 @@
 const $ = (s) => document.querySelector(s);
 let id = "";
-async function update(path = "/status") {
+let key = sessionStorage.adminKey || "", request;
+function logout() {
+  sessionStorage.removeItem("adminKey");
+  location.reload();
+}
+$("#logout").onclick = logout;
+$("#login").onsubmit = e => {
+  e.preventDefault();
+  key = $("#key").value.trim();
+  update();
+};
+$("#settings").onsubmit = e => {
+  e.preventDefault();
+  update("/address?address=" + encodeURIComponent($("#address").value.trim()));
+};
+async function update(path = "/status", background = false) {
+  if (!key || (background && request)) return;
+  request?.abort();
+  const active = request = new AbortController();
+  if (!background) $("#error").textContent = "";
   try {
     const r = await fetch(path, {
       method: path === "/status" ? "GET" : "POST",
-      headers: { "X-RunMeet": "1" },
+      headers: { Authorization: "Bearer " + key },
+      signal: active.signal,
     });
+    if (r.status === 401) {
+      if (sessionStorage.adminKey) return logout();
+      key = "";
+    }
     if (!r.ok) throw Error(await r.text());
     const d = await r.json();
+    sessionStorage.adminKey = key;
+    $("#key").value = "";
+    $("#login").hidden = true;
+    $("#logout").hidden = $(".grid").hidden = false;
+    if (!background || d.id || $("#address").value === $("#address").defaultValue) {
+      $("#address").value = $("#address").defaultValue = d.address || location.hostname + ":" + (location.port || 443);
+    }
+    $("#address").disabled = $("#save").disabled = !!d.id;
     id = d.id;
     $("#state").textContent = id ? d.title : "尚未开启会议";
     $("#hint").textContent =
-      d.address +
+      !d.address ? "请先保存公网地址" : d.address +
       (id
         ? " · 会议结束时间 " + new Date(d.until).toLocaleString()
         : " · 填写主题后生成入会二维码");
-    $("#start").disabled = !!id;
+    $("#start").disabled = !!id || !d.address;
     $("#end").disabled = !id;
     $("#title").hidden = !!id;
     $("#url").textContent = d.url || "—";
@@ -37,7 +69,9 @@ async function update(path = "/status") {
     );
     if (!d.names.length) $("#names").textContent = "等待参会者加入";
   } catch (e) {
-    $("#hint").textContent = e.message;
+    if (!active.signal.aborted) $("#error").textContent = e.message;
+  } finally {
+    if (request === active) request = null;
   }
 }
 $("#copy").onclick = async () => {
@@ -51,4 +85,4 @@ $("#end").onclick = () => {
   if (confirm("结束会议并断开所有参会者？")) update("/end?id=" + id);
 };
 update();
-setInterval(() => update(), 4000);
+setInterval(() => update("/status", true), 4000);

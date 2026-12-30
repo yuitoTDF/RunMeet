@@ -99,16 +99,14 @@ $("#join").onclick = () => {
   if (!name || !invite) return notice("请输入名字和邀请");
   $("#join").disabled = true;
   notice("正在验证邀请…");
-  socket = new WebSocket(
-    (location.protocol === "https:" ? "wss://" : "ws://") +
-      location.host +
-      "/bridge",
-  );
-  socket.onopen = () => socket.send(JSON.stringify({ name, invite }));
+  if(!refreshInvite()) {$("#join").disabled=false;return notice("无效邀请")}
+ const url=new URL($("#launch").getAttribute("href"));
+ socket=new WebSocket('wss://'+url.host+'/join');
+ socket.onopen=()=>socket.send(JSON.stringify({name,token:url.pathname.slice(1)}));
   let error = "";
   socket.onclose = () => {
     if (myID) return leave("会议已结束或连接中断");
-    notice(error || "连接中断");
+    notice(error || "连接失败或邀请已失效，请核对服务器证书和地址");
     $("#join").disabled = false;
   };
   socket.onmessage = (e) => {
@@ -483,7 +481,7 @@ if (location.hostname === "runmeet.stream") {
   $("#handoff").hidden = false;
   $("#join").textContent = "在网页加入";
   $("#connect > p").textContent =
-    "网页入会时，官网会转发邀请凭证与连接信令。音视频由参会者直连或经会议服务器中继。";
+    "直接连接会议服务器。网页入会需要浏览器信任的 IP 证书，自签名服务器请使用客户端。";
 }
 field.oninput = refreshInvite;
 window.addEventListener("hashchange", fromLink);

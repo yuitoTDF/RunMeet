@@ -9,23 +9,36 @@ import (
 )
 
 func TestLifecycle(t *testing.T) {
-	m := http.NewServeMux()
-	m.HandleFunc("/join", join)
+	*data = t.TempDir()
+	adminKey = secret()
+	m := handler()
 	s := httptest.NewServer(m)
 	defer s.Close()
 	call := func(path string, auth bool) int {
 		r := httptest.NewRequest("POST", path, nil)
 		if auth {
-			r.Header.Set("X-RunMeet", "1")
+			r.Header.Set("Authorization", "Bearer "+adminKey)
 		}
 		w := httptest.NewRecorder()
-		console(w, r)
+		m.ServeHTTP(w, r)
 		return w.Code
 	}
-	if call("/start?title=test", false) != 403 || call("/start?title=test", true) != 200 || call("/start?title=other", true) != 409 {
+	if err := configure("", false); err != nil {
+		t.Fatal(err)
+	}
+	if call("/address?address=127.0.0.1:8443", false) != 401 || call("/start?title=test", true) != 409 || call("/address?address=0.0.0.0:0", true) != 400 {
+		t.Fatal("address validation")
+	}
+	if call("/address?address=203.0.113.3:443", true) != 200 || currentCert.Load().Leaf.VerifyHostname("203.0.113.3") != nil {
+		t.Fatal("address certificate")
+	}
+	if call("/start?title=test", false) != 401 || call("/start?title=test", true) != 200 || call("/start?title=other", true) != 409 {
 		t.Fatal("start")
 	}
 	key := token
+	if call("/address?address=203.0.113.4:8443", true) != 409 || invite() != "https://runmeet.stream/#runmeet://203.0.113.3:443/"+key+"#"+pin {
+		t.Fatal("meeting address changed")
+	}
 	dial := func(tok string) *websocket.Conn {
 		c, _, _ := websocket.DefaultDialer.Dial("ws"+s.URL[4:]+"/join", http.Header{"Authorization": {"Bearer " + tok}})
 		return c

@@ -1,13 +1,14 @@
 const { chromium } = require("playwright"),
   { spawn } = require("node:child_process"),
   assert = require("node:assert/strict");
+const fs = require("node:fs"), data = fs.mkdtempSync("dist/test-");
 const children = [
   spawn(
-    "dist/runmeet-server",
-    ["-public", "127.0.0.1:18443", "-admin-port", "18090", "-turn", "0"],
+    "dist/server/runmeet-server",
+    ["-port", "18443", "-data", data, "-turn", "0"],
     { stdio: "inherit" },
   ),
-  spawn("dist/runmeet-client", ["-port", "18091"], { stdio: "inherit" }),
+
 ];
 (async () => {
   let browser;
@@ -19,23 +20,28 @@ const children = [
         "--autoplay-policy=no-user-gesture-required",
       ],
     });
-    const admin = await browser.newPage();
-    await admin.goto("http://127.0.0.1:18090");
+    const admin = await browser.newPage({ignoreHTTPSErrors:true});
+    await admin.goto("https://127.0.0.1:18443");
+    await admin.fill("#key",fs.readFileSync(data+"/admin.key","utf8"));
+    await admin.click("#login button");
+    await admin.fill("#address","127.0.0.1:18443");
+    await admin.click("#save");
     await admin.fill("#title", "demo");
     await admin.click("#start");
     const qr = await admin.locator("#qrbox img").getAttribute("src");
     const pages = [];
     for (const name of ["Ada", "Bob"]) {
-      const p = await browser.newPage();
+      const p = await browser.newPage({ignoreHTTPSErrors:true});
+ await p.route('https://runmeet.stream/**',route=>route.fulfill({path:'dist/website/'+(new URL(route.request().url()).pathname.slice(1)||'index.html')}));
       pages.push(p);
       p.on("pageerror", (e) => console.error(e));
       p.setDefaultTimeout(12000);
-      await p.goto("http://127.0.0.1:18091");
+      await p.goto("https://runmeet.stream");
       await p.fill("#name", name);
       if (name === "Bob") {
         const link = await admin.textContent("#url");
         assert.ok(link.startsWith("https://runmeet.stream/#"));
-        await p.goto("http://127.0.0.1:18091/" + link.slice(link.indexOf("#")));
+        await p.goto("https://runmeet.stream/" + link.slice(link.indexOf("#")));
         await p.waitForFunction(() => location.hash === "");
         assert.equal(await p.inputValue("#invite"), link);
         assert.equal(
@@ -94,6 +100,7 @@ const children = [
     console.log("meeting passed");
   } finally {
     children.forEach((c) => c.kill());
+    fs.rmSync(data,{recursive:true,force:true});
     await browser?.close();
   }
 })();

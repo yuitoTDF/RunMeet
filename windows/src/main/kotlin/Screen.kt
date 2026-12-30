@@ -1,0 +1,99 @@
+package dev.runmeet
+
+import androidx.compose.runtime.*
+import dev.onvoid.webrtc.PeerConnectionFactory
+import dev.onvoid.webrtc.media.video.*
+import dev.onvoid.webrtc.media.video.desktop.*
+import org.json.JSONArray
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+
+enum class Quality(val label: String, val fps: Int, val bps: Int) {
+    DOCUMENT("文字清晰", 12, 4000000), MOTION("动态流畅", 30, 6000000), LOW("节省流量", 8, 1000000)
+}
+
+class Screen(private val factory: PeerConnectionFactory) {
+    private val source = VideoDesktopSource()
+    private val raw = factory.createVideoTrack("desktop", source)
+    private val viewers = ConcurrentHashMap<String, Output>()
+    var active by mutableStateOf(false)
+        private set
+    var profile by mutableStateOf(Quality.DOCUMENT)
+        private set
+    private var previous = emptyList<ByteBuffer>()
+    private var size = 0L
+
+    fun sources(window: Boolean): List<DesktopSource> {
+        val picker: DesktopCapturer = if (window) WindowCapturer() else ScreenCapturer()
+        return try { picker.desktopSources } finally { picker.dispose() }
+    }
+
+    fun quality(q: Quality) { profile = q; source.setFrameRate(q.fps) }
+    fun start(id: Long, window: Boolean) {
+        source.setSourceId(id, window)
+        source.setMaxFrameSize(3840, 2160)
+        source.setFrameRate(profile.fps)
+        raw.addSink(sink)
+        try { source.start(); active = true } catch (e: Exception) { raw.removeSink(sink); throw e }
+    }
+    fun stop() {
+        if (!active) return
+        source.stop(); raw.removeSink(sink)
+        previous = emptyList(); active = false
+        viewers.values.forEach { it.select(null) }
+    }
+    fun add(id: String) = Output(factory, id).also { viewers[id] = it }
+    fun remove(id: String) { viewers.remove(id)?.close() }
+
+    // Compare all three planes once per capture, regardless of the viewer count.
+    private fun changed(buf: I420Buffer): Boolean {
+        val planes = listOf(buf.dataY, buf.dataU, buf.dataV).map { it.duplicate() }
+        val geometry = (buf.width.toLong() shl 32) + buf.height
+        if (size == geometry && planes == previous) return false
+        if (previous.size != 3 || planes.indices.any { planes[it].remaining() != previous[it].remaining() }) {
+            previous = planes.map { ByteBuffer.allocateDirect(it.remaining()) }
+        }
+        planes.forEachIndexed { i, src -> previous[i].clear().put(src).flip() }
+        size = geometry
+        return true
+    }
+    private val sink = VideoTrackSink { frame ->
+        if (viewers.isEmpty()) return@VideoTrackSink
+        val buf = frame.buffer.toI420()
+        try {
+            val dirty = changed(buf)
+            val now = System.nanoTime()
+            viewers.values.forEach { it.push(buf, dirty, now) }
+        } finally { buf.release() }
+    }
+}
+
+// Independent source per receiver keeps zoom private and avoids scaling an already encoded image.
+class Output(factory: PeerConnectionFactory, id: String) {
+    private val source = CustomVideoSource()
+    val track = factory.createVideoTrack("screen-$id", source)
+    private var crop: List<Double>? = null
+    private var closed = false
+    private var last: Long? = null
+
+    @Synchronized fun select(rect: JSONArray?) {
+        if (rect != null && rect.length() != 4) return
+        val region = rect?.let { List(4) { i -> it.optDouble(i) } }
+        if (region != null) {
+            val (x, y, w, h) = region
+            if (region.any { it !in 0.0..1.0 } || w < .05 || h < .05 || x+w > 1.000001 || y+h > 1.000001) return
+        }
+        crop = region; last = null
+    }
+    @Synchronized fun push(buf: I420Buffer, dirty: Boolean, now: Long) {
+        if (closed || (!dirty && last?.let { now-it < 2_000_000_000L } == true)) return
+        val view = crop?.let { (x,y,w,h) ->
+            fun even(n: Double) = n.toInt() and -2
+            val width = even(w * buf.width); val height = even(h * buf.height)
+            if (width == 0 || height == 0) return
+            buf.cropAndScale(even(x * buf.width), even(y * buf.height), width, height, width, height)
+        }
+        try { source.pushFrame(VideoFrame(view ?: buf, now)); last = now } finally { view?.release() }
+    }
+    @Synchronized fun close() { closed = true; track.dispose(); source.dispose() }
+}
