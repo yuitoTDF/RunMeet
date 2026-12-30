@@ -14,14 +14,14 @@ import org.json.*
 val prefs = Preferences.userRoot().node("dev/runmeet")
 fun ui(run: () -> Unit) = SwingUtilities.invokeLater(run)
 
-class Meeting {
+class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFactory() }) {
     var title by mutableStateOf("")
     var status by mutableStateOf("")
     val messages = mutableStateListOf<String>()
     val peers = mutableStateMapOf<String, Peer>()
     private var socket: WebSocket? = null
     private var config = RTCConfiguration()
-    private val factory by lazy { PeerConnectionFactory() }
+    private val factory by lazy(createFactory)
     private val audio by lazy { factory.createAudioTrack("mic", factory.createAudioSource(AudioOptions())).apply { setEnabled(false) } }
     private val camera by lazy { VideoDeviceSource() }
     val video by lazy { factory.createVideoTrack("camera", camera).apply { setEnabled(false) } }
@@ -120,8 +120,14 @@ class Meeting {
         init { dc.registerObserver(this) }
         private fun dispatch(action: () -> Unit) = ui { if (peers[id] === this) attempt(action) }
         fun close() {
-            dc.unregisterObserver(); dc.close(); dc.dispose(); pc.close()
-            share.remove(id)
+            dc.unregisterObserver(); dc.close(); dc.dispose()
+            try {
+                // close() alone leaves sender references alive past track.dispose().
+                pc.senders.forEach { it.replaceTrack(null) }
+            } finally {
+                pc.close()
+                share.remove(id)
+            }
         }
         fun send(msg: JSONObject) {
             if (dc.state == RTCDataChannelState.OPEN) dc.send(RTCDataChannelBuffer(ByteBuffer.wrap(msg.toString().toByteArray()), false))

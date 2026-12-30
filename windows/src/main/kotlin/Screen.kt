@@ -101,5 +101,9 @@ class Output(factory: PeerConnectionFactory, id: String) {
         val view = crop?.let { cropFrame(buf, it) ?: return }
         try { source.pushFrame(VideoFrame(view ?: buf, now)); last = now } finally { view?.release() }
     }
-    @Synchronized fun close() { closed = true; track.dispose(); source.dispose() }
+    @Synchronized fun close() {
+        if (closed) return
+        closed = true
+        try { track.dispose() } finally { source.dispose() }
+    }
 }
