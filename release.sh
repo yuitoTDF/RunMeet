@@ -15,7 +15,7 @@ for pair in linux-amd64 windows-amd64 darwin-arm64 linux-arm64; do
 done
 cd dist/release
 sha256sum runmeet-* > SHA256SUMS
-api=${GITHUB_SERVER_URL/http:/https:}/api/v1/repos/$GITHUB_REPOSITORY/releases
+api=${GITHUB_SERVER_URL}/api/v1/repos/$GITHUB_REPOSITORY/releases
 request(){ curl -fsS -H "Authorization: token $TOKEN" "$@"; }
 id=$(request "$api" -H 'Content-Type: application/json' -d "{\"tag_name\":\"v$v\",\"name\":\"RunMeet $v\",\"draft\":true}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 for file in *; do

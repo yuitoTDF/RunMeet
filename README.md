@@ -1,24 +1,23 @@
 # RunMeet
 
-自托管、无中心服务器的会议系统。服务端通过本机管理页面开启会议并生成二维码；客户端扫描二维码后直连对应服务端。
+自托管小型会议。每个服务端同时支持一场会议，最多六人，12 小时自动结束。客户端之间使用 WebRTC Mesh，优先直连，失败时使用同机 TURN。每个参会者的上行带宽随人数增加。
 
-## 架构
+## 使用
 
-- `cmd/server`：Go 服务端，HTTPS/WebSocket 信令、会议状态、二维码、TURN relay。
-- `ui/admin`：Material 3 风格管理控制台，默认仅绑定 `127.0.0.1:8090`。
-- `ui/client`：浏览器参会端，支持摄像头、麦克风、屏幕共享、文件投递入口、批注入口和本地 WebM 录制。
-- 不依赖中心服务或 DNS；二维码使用 `runmeet://公网地址/一次性凭证#证书指纹`。
-
-## 开发
-
-```bash
-# 公网地址必须是服务端可被客户端访问的 IPv4:port
+```sh
 make build
-dist/runmeet-server -public 203.0.113.10:8443
+./dist/runmeet-server -public 203.0.113.10:8443
 ```
 
-管理员访问 `http://127.0.0.1:8090`。服务端通过自签名 TLS 证书运行，生产部署建议在防火墙放行 `8443/tcp`、`3478/tcp+udp` 和 `50000-50100/udp`，并通过端口映射把服务端实际公网地址写入 `-public`。
+使用自己的公网 IPv4 替换示例。放行 TCP 8443、TCP/UDP 3478、UDP 50000–50100，NAT 使用同端口映射。Docker 使用 Linux host 网络。管理页只监听服务器回环地址，远程管理使用 `ssh -L 8090:127.0.0.1:8090 user@服务器IP`，再访问 http://127.0.0.1:8090 。同机用户可以直接管理会议。填写主题、开启、分享二维码。二维码含地址、会议通行证与本次启动的 TLS 证书指纹；仅向参会者分享，会议结束或服务端重启后失效。
 
-## 版本与交付
+- Windows x64：双击 `dist/runmeet-client.exe`，自动启动 Edge 应用窗口，退出时关闭控制台。Linux 运行 `dist/runmeet-client` 后访问 http://127.0.0.1:8091 。扫码、导入图片或粘贴邀请，输入昵称。最近八次邀请保存在当前浏览器中。麦克风、相机默认关闭。支持屏幕共享、聊天、文件（32 MiB）、批注和本地 WebM 混合录制。录制保存在内存中，离会前停止并下载。
+- Android 10+：原生 Kotlin、Compose Material 3、WebRTC，扫码或粘贴邀请，保存上次入会信息，支持音视频、观看共享和聊天。
 
-版本遵循 Semantic Versioning，发布 `vMAJOR.MINOR.PATCH` 标签会触发 Gitea Actions 校验和制品上传。`Dockerfile`、`Makefile` 和 `.gitea/workflows/ci.yml` 已纳入仓库设施。
+## 构建和测试
+
+Go 1.24+，`make test build`；交叉编译 `GOOS=windows GOARCH=amd64 make build`。浏览器集成测试：`npm ci`、`npx playwright install --with-deps chromium`、`npm test`。Android 需要 JDK 17、SDK 35 和 Build Tools 35.0.0，执行 `bash android/gradlew -p android :app:assembleDebug`，输出 `android/app/build/outputs/apk/debug/app-debug.apk`。
+
+## 发布
+
+修改 VERSION 中的 SemVer 三段版本号，合并 main 后推送匹配的 vMAJOR.MINOR.PATCH 标签。Gitea Actions 使用 latest runner，构建后通过 release.sh 发布各平台二进制、调试 APK 和 SHA256SUMS。调试 APK 无稳定签名，跨构建安装时可能需要卸载旧版。
