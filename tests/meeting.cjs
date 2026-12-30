@@ -67,11 +67,15 @@ const children = [
       mimeType: "text/plain",
       buffer: Buffer.alloc(70000, 65),
     });
-    await b.waitForSelector("a[download]");
+    await b.waitForSelector("#messages a[download]");
     assert.equal(
       await b.evaluate(
         async () =>
-          (await (await fetch(document.querySelector("a").href)).blob()).size,
+          (
+            await (
+              await fetch(document.querySelector("#messages a[download]").href)
+            ).blob()
+          ).size,
       ),
       70000,
     );
