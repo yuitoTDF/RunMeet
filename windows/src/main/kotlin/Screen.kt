@@ -58,14 +58,25 @@ class Screen(private val factory: PeerConnectionFactory) {
         return true
     }
     private val sink = VideoTrackSink { frame ->
-        if (viewers.isEmpty()) return@VideoTrackSink
-        val buf = frame.buffer.toI420()
         try {
+            if (viewers.isEmpty()) return@VideoTrackSink
+            val buf = frame.buffer.toI420()
             val dirty = changed(buf)
             val now = System.nanoTime()
             viewers.values.forEach { it.push(buf, dirty, now) }
-        } finally { buf.release() }
+        } finally { frame.release() }
     }
+}
+
+internal fun cropFrame(buf: I420Buffer, region: List<Double>): NativeI420Buffer? {
+    val (x, y, w, h) = region
+    fun even(n: Double) = n.toInt() and -2
+    val width = even(w * buf.width)
+    val height = even(h * buf.height)
+    if (width == 0 || height == 0) return null
+    // WebRTC Java 0.14 returns a handle-less ByteBuffer view for an unscaled crop.
+    val view = buf.cropAndScale(even(x * buf.width), even(y * buf.height), width, height, width, height)
+    return (view as NativeI420Buffer).copy()
 }
 
 // Independent source per receiver keeps zoom private and avoids scaling an already encoded image.
@@ -87,12 +98,7 @@ class Output(factory: PeerConnectionFactory, id: String) {
     }
     @Synchronized fun push(buf: I420Buffer, dirty: Boolean, now: Long) {
         if (closed || (!dirty && last?.let { now-it < 2_000_000_000L } == true)) return
-        val view = crop?.let { (x,y,w,h) ->
-            fun even(n: Double) = n.toInt() and -2
-            val width = even(w * buf.width); val height = even(h * buf.height)
-            if (width == 0 || height == 0) return
-            buf.cropAndScale(even(x * buf.width), even(y * buf.height), width, height, width, height)
-        }
+        val view = crop?.let { cropFrame(buf, it) ?: return }
         try { source.pushFrame(VideoFrame(view ?: buf, now)); last = now } finally { view?.release() }
     }
     @Synchronized fun close() { closed = true; track.dispose(); source.dispose() }

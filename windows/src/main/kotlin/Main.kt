@@ -14,10 +14,10 @@ import androidx.compose.ui.window.*
 import dev.onvoid.webrtc.media.FourCC
 import dev.onvoid.webrtc.media.video.*
 import dev.onvoid.webrtc.media.video.desktop.DesktopSource
-import java.awt.image.BufferedImage
-import java.awt.image.DataBufferInt
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ColorAlphaType
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JFileChooser
 import javax.imageio.ImageIO
@@ -40,21 +40,32 @@ private fun registerProtocol() {
     Advapi32Util.registrySetStringValue(HKEY_CURRENT_USER, key, "URL Protocol", "")
 }
 
+private class VideoPixels {
+    private var pixels = ByteArray(0)
+
+    fun render(buf: VideoFrameBuffer): ImageBitmap {
+        val stride = buf.width * 4
+        if (pixels.size != stride * buf.height) pixels = ByteArray(stride * buf.height)
+        VideoBufferConverter.convertFromI420(buf, pixels, FourCC.ARGB)
+        val info = ImageInfo(buf.width, buf.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+        val bitmap = Bitmap()
+        check(bitmap.installPixels(info, pixels, stride))
+        return bitmap.setImmutable().asComposeImageBitmap()
+    }
+}
+
 @Composable private fun Picture(track: VideoTrack, peer: Meeting.Peer? = null) {
     var image by remember(track) { mutableStateOf<ImageBitmap?>(null) }
     DisposableEffect(track) {
         val busy = AtomicBoolean()
+        val renderer = VideoPixels()
         val sink = VideoTrackSink { frame ->
-            if (!busy.compareAndSet(false,true)) return@VideoTrackSink
             try {
-                val buf = frame.buffer
-                val img = BufferedImage(buf.width, buf.height, BufferedImage.TYPE_INT_RGB)
-                val bytes = ByteArray(buf.width * buf.height * 4)
-                VideoBufferConverter.convertFromI420(buf, bytes, FourCC.ARGB)
-                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get((img.raster.dataBuffer as DataBufferInt).data)
-                val result = img.toComposeImageBitmap()
+                if (!busy.compareAndSet(false,true)) return@VideoTrackSink
+                val result = renderer.render(frame.buffer)
                 ui { image = result; busy.set(false) }
             } catch (e: Exception) { busy.set(false) }
+            finally { frame.release() }
         }
         track.addSink(sink)
         onDispose { runCatching { track.removeSink(sink) } }
@@ -97,7 +108,13 @@ fun main(args: Array<String>) = application {
                 Class.forName("dev.onvoid.webrtc.PeerConnectionFactory")
                 val frame = NativeI420Buffer.allocate(64, 48)
                 try {
-                    VideoBufferConverter.convertFromI420(frame, ByteArray(64 * 48 * 4), FourCC.ARGB)
+                    frame.dataY.put(12 * frame.strideY + 16, 91.toByte())
+                    val crop = checkNotNull(cropFrame(frame, listOf(.25, .25, .5, .5)))
+                    try {
+                        check(crop.dataY.get(0).toInt() == 91)
+                        val bitmap = VideoPixels().render(crop)
+                        check(bitmap.width == 32 && bitmap.height == 24)
+                    } finally { crop.release() }
                 } finally { frame.release() }
                 Path.of(System.getenv("RUNMEET_SMOKE_RESULT")).toFile().writeText("Compose and WebRTC ready")
                 exitApplication()
