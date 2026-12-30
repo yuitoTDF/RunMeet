@@ -1,0 +1,81 @@
+name: RunMeet CI and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify and test desktop clients
+        run: |
+          test -z "$(gofmt -l cmd ui)"
+          make test build
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Build Android
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          bash android/gradlew -p android :app:assembleDebug
+      - name: Cross compile and checksum
+        run: bash release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runmeet-binaries
+          path: dist/release/
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: runmeet-binaries
+          path: release
+      - uses: oras-project/setup-oras@v1
+      - name: Publish identical files to GitHub Packages and Releases
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          tag=$GITHUB_REF_NAME
+          repo=$GITHUB_REPOSITORY
+          package="ghcr.io/${repo,,}:$tag"
+          echo "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          oras push "$package" --artifact-type application/vnd.runmeet.release.v1 \
+            --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$repo" \
+            --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "org.opencontainers.image.version=$tag" SHA256SUMS runmeet-*
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$repo" --verify-tag --draft --title "RunMeet $tag" --generate-notes --notes "OCI: $package · Android Debug APK"
+          fi
+          gh release upload "$tag" -R "$repo" --clobber SHA256SUMS runmeet-*
+          gh release edit "$tag" -R "$repo" --draft=false

@@ -20,7 +20,16 @@ Go 1.24+，`make test build`；交叉编译 `GOOS=windows GOARCH=amd64 make buil
 
 ## 发布
 
-修改 VERSION 中的 SemVer 三段版本号，合并 main 后推送匹配的 vMAJOR.MINOR.PATCH 标签。Gitea Actions 使用 latest runner，构建后通过 release.sh 发布各平台二进制、调试 APK 和 SHA256SUMS。调试 APK 无稳定签名，跨构建安装时可能需要卸载旧版。
+GitHub 为主仓库。main 和 PR 在 Actions 构建并保留 runmeet-binaries；推送与 VERSION 匹配的 vMAJOR.MINOR.PATCH 标签后，发布同一份文件至 GitHub Release 和 GitHub Packages（GHCR OCI 制品）。Android APK 为调试签名，跨构建可能需要卸载重装。Linux、macOS 和 Windows 均含 amd64、arm64 服务端和客户端。下载后在 Unix 上对对应文件执行 chmod +x。
+
+```sh
+# 私有包先用有 read:packages 权限的账户登录
+oras login ghcr.io
+oras pull ghcr.io/yuitotdf/runmeet:v0.1.0
+sha256sum -c SHA256SUMS
+```
+
+Gitea 保留原仓库及权限，由本机每十分钟同步新增分支、快进更新及标签。发生分叉或标签冲突时人工处理，不自动删除远端引用。
 
 ## 官方 Web 客户端
 
