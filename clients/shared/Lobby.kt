@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,24 +55,32 @@ import kotlin.math.*
     }
 }
 
-@Composable private fun DeviceToggle(enabled: Boolean, label: String, icon: Mark, action: () -> Unit) {
-    val tint = if (enabled) Ink else Color.White
+@Composable private fun DeviceToggle(enabled: Boolean, label: String, icon: Mark, inline: Boolean, action: () -> Unit) {
+    val background = when {
+        !enabled -> Color(0xD01C1C34)
+        inline -> Color.White
+        else -> Violet
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        IconButton(action, Modifier.size(52.dp).background(if (enabled) Color.White else Color(0xD01C1C34), CircleShape)
+        IconButton(action, Modifier.size(if (inline) 48.dp else 52.dp).background(background, CircleShape)
             .border(1.dp, Color.White.copy(.32f), CircleShape).semantics { contentDescription = label }) {
-            Symbol(icon, tint, 24.dp)
+            Symbol(icon, if (inline && enabled) Ink else Color.White, 24.dp)
         }
-        Text(label, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        if (!inline) Text(label, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable private fun Preview(nick: String, mic: Boolean, cam: Boolean, toggleMic: () -> Unit,
-    toggleCam: () -> Unit, compact: Boolean, video: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().aspectRatio(if (compact) 1.85f else 1.56f)
+    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, video: @Composable () -> Unit) {
+    val devices: @Composable () -> Unit = {
+        DeviceToggle(mic, if (mic) "静音" else "打开麦克风", if (mic) Mark.Mic else Mark.MutedMic, inline, toggleMic)
+        DeviceToggle(cam, if (cam) "关闭摄像头" else "打开摄像头", if (cam) Mark.Camera else Mark.NoCamera, inline, toggleCam)
+    }
+    Box(Modifier.fillMaxWidth().then(if (inline) Modifier.height(158.dp) else Modifier.aspectRatio(if (compact) 1.85f else 1.56f))
         .clip(RoundedCornerShape(24.dp)).background(Night), contentAlignment = Alignment.Center) {
         if (cam) video() else {
             Dusk()
-            val diameter = if (compact) 72.dp else 100.dp
+            val diameter = if (inline) 56.dp else if (compact) 72.dp else 100.dp
             Canvas(Modifier.size(diameter + 40.dp)) {
                 drawCircle(Color.White.copy(.13f), size.minDimension / 2 - 8.dp.toPx())
                 drawCircle(Color.White.copy(.24f), size.minDimension / 2, style = Stroke(1.dp.toPx()))
@@ -86,7 +93,9 @@ import kotlin.math.*
             Spacer(Modifier.width(7.dp))
             Text(if (cam) "本地预览" else "摄像头已关闭", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
         }
-        Row(Modifier.align(Alignment.BottomStart).padding(16.dp).background(Color(0x990F1022), RoundedCornerShape(10.dp))
+        if (inline) Column(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) { devices() }
+        Row(Modifier.align(Alignment.BottomStart).padding(end = if (inline) 64.dp else 0.dp).padding(if (inline) 10.dp else 16.dp).background(Color(0x990F1022), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Symbol(if (mic) Mark.Mic else Mark.MutedMic, if (mic) Mint else Color.White, 16.dp)
             Spacer(Modifier.width(6.dp))
@@ -94,10 +103,9 @@ import kotlin.math.*
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    Row(Modifier.fillMaxWidth().padding(top = if (compact) 14.dp else 24.dp),
+    if (!inline) Row(Modifier.fillMaxWidth().padding(top = if (compact) 14.dp else 24.dp),
         horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally)) {
-        DeviceToggle(mic, if (mic) "静音" else "打开麦克风", if (mic) Mark.Mic else Mark.MutedMic, toggleMic)
-        DeviceToggle(cam, if (cam) "关闭摄像头" else "打开摄像头", if (cam) Mark.Camera else Mark.NoCamera, toggleCam)
+        devices()
     }
 }
 
@@ -107,6 +115,7 @@ import kotlin.math.*
     var help by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 800.dp
+        val inline = compact && maxHeight < 730.dp
         val gap = if (compact) 20.dp else 44.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = gap)
             .heightIn(min = maxHeight), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -118,7 +127,7 @@ import kotlin.math.*
                 }
             }
             Spacer(Modifier.weight(1f))
-            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, video) }
+            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, video) }
             val form: @Composable () -> Unit = {
                 JoinForm(nick, setNick, invite, setInvite, qrLabel, qr, status, connecting, cancel, join, compact)
             }
@@ -159,7 +168,7 @@ import kotlin.math.*
     Spacer(Modifier.height(if (compact) 14.dp else 28.dp))
     OutlinedTextField(nick, { setNick(it.take(24)) }, Modifier.fillMaxWidth(), enabled = !connecting, singleLine = true,
         label = { Text("显示名称") }, leadingIcon = { Symbol(Mark.User) }, placeholder = { Text("其他人将看到这个名字") },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), shape = shape)
+        keyboardOptions = KeyboardOptions(imeAction = if (address != null) ImeAction.Done else ImeAction.Next), shape = shape)
     Spacer(Modifier.height(14.dp))
     if (address != null) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).background(Color(0xFFECEBFF), shape).padding(start = 14.dp),
@@ -175,8 +184,7 @@ import kotlin.math.*
         OutlinedTextField(invite, { setInvite(it.trim()) }, Modifier.fillMaxWidth(), singleLine = true, isError = invalid,
             label = { Text("会议邀请") }, placeholder = { Text("粘贴完整邀请链接") }, leadingIcon = { Symbol(Mark.Link) },
             trailingIcon = if (invite.isBlank()) null else {{ IconButton({ setInvite("") }, Modifier.semantics { contentDescription = "清空邀请" }) { Symbol(Mark.Close) } }},
-            shape = shape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (ready) join() }))
+            shape = shape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
     }
     if (invalid || status.isNotBlank() && !connecting) Text(if (invalid) "邀请不完整，请粘贴原链接或使用二维码" else status,
         color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
