@@ -23,7 +23,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runmeet/ui"
+	"runmeet/server/ui"
 	"strconv"
 	"strings"
 	"sync"

@@ -1,10 +1,11 @@
 const { chromium } = require("playwright"),
   { spawn } = require("node:child_process"),
   assert = require("node:assert/strict");
+process.chdir(require("node:path").join(__dirname, ".."));
 const fs = require("node:fs"), data = fs.mkdtempSync("dist/test-");
 const children = [
   spawn(
-    "dist/server/runmeet-server",
+    process.env.RUNMEET_SERVER || "dist/server/runmeet-server",
     ["-port", "18443", "-data", data, "-turn", "0"],
     { stdio: "inherit" },
   ),

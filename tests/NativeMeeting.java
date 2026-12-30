@@ -1,6 +1,8 @@
 import dev.onvoid.webrtc.PeerConnectionFactory;
 import dev.onvoid.webrtc.media.audio.AudioDeviceModule;
 import dev.onvoid.webrtc.media.audio.AudioLayer;
+import dev.onvoid.webrtc.media.video.desktop.ScreenCapturer;
+import dev.onvoid.webrtc.media.video.desktop.WindowCapturer;
 import dev.runmeet.Meeting;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -19,6 +21,15 @@ class NativeMeeting {
     public static void main(String[] args) {
         try {
             String invite = new BufferedReader(new InputStreamReader(System.in)).readLine();
+            if (System.getProperty("os.name").startsWith("Windows")) {
+                Class.forName("dev.onvoid.webrtc.PeerConnectionFactory");
+                var display = new ScreenCapturer();
+                try { System.out.println("Displays: " + display.getDesktopSources().size()); }
+                finally { display.dispose(); }
+                var window = new WindowCapturer();
+                try { System.out.println("Windows: " + window.getDesktopSources().size()); }
+                finally { window.dispose(); }
+            }
             Meeting a = client(), b = client();
             var done = new CompletableFuture<Void>();
             SwingUtilities.invokeAndWait(() -> {

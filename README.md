@@ -1,31 +1,52 @@
 # RunMeet
 
-自托管小型会议。每个服务端同时支持一场会议，最多六人，12 小时自动结束。客户端之间使用 WebRTC Mesh，优先直连，失败时使用同机 TURN。每个参会者的上行带宽随人数增加。
+RunMeet 是自托管的 WebRTC 会议工具。一个服务端同时开一场会，最多 6 人，12 小时后自动结束。原生客户端凭邀请直连服务端，无需域名。
 
-## 运行服务端
+[下载](https://github.com/yuitoTDF/RunMeet/releases/latest) · [参与开发](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · 官方协作者 [@RunlingDev](https://github.com/RunlingDev)
+
+## 快速启动
+
+### 二进制
+
+从下载页选取对应系统和架构的 `runmeet-server` 文件。Windows 可直接运行 `.exe`。以 Linux x64 为例：
 
 ```sh
-make server
-./dist/server/runmeet-server
+chmod +x runmeet-server-0.2.1-linux-amd64
+./runmeet-server-0.2.1-linux-amd64
 ```
 
-1. 浏览器打开 `https://公网IP:8443/`，管理页与会议 WebSocket `/join` 共用同一个 TLS 监听端口。需要更换监听端口时使用 `-port 端口`。默认自签名证书可对照启动日志核对 SHA-256 指纹。
-2. 使用 `runmeet-data/admin.key` 中首次启动生成的管理密钥登录，也可通过环境变量 `RUNMEET_ADMIN_KEY` 指定至少 20 位随机密钥。密钥只用于管理，不能作为入会凭证。
-3. 在控制台保存公网 `IPv4:端口`，例如 `203.0.113.10:8443`。有 NAT 时填写映射后的外部地址。配置保存在 `runmeet-data/address`，重启自动读取。`-data` 可更换数据目录，Docker 使用 host 网络并持久化 `/data`（UID 10001 可写）。
-4. 输入主题、开启会议、分享邀请或二维码。结束后可修改地址。修改 IP 会更新自签名证书与 TURN 公告地址。会议结束或服务端重启后旧邀请失效。
+### Docker
 
-默认放行 TCP 8443；内置 TURN 另需 TCP/UDP 3478 与 UDP 50000–50100 同端口映射，`-turn 0` 可关闭中继。
+Linux 可用主机网络保留 TURN 端口。数据卷保存管理密钥和公网地址。第二条命令显示管理密钥，请勿转发。
 
-## 客户端与官网
+```sh
+docker run -d --name runmeet --restart unless-stopped --network host \
+  -v runmeet-data:/data ghcr.io/yuitotdf/runmeet-server:v0.2.1
+docker exec runmeet cat /data/runmeet-data/admin.key
+```
 
-- Windows x64：Kotlin Compose Desktop Material 3，使用原生 WebRTC，支持粘贴邀请、导入二维码、音视频、聊天、窗口或显示器共享。共享有文档、动态和省流模式，Windows 之间可按观看者框选源画面。相同采集帧会跳过，保留周期刷新。
-- Android 10+：原生 Kotlin、Jetpack Compose Material 3、WebRTC，扫码或粘贴邀请，支持音视频、观看共享和聊天。
-- 官网：`make website` 输出静态目录 `dist/website/`，部署到 `https://runmeet.stream/`。下载链接对应 `downloads/runmeet-android.apk` 和 `downloads/runmeet-windows.zip`，由官网维护者放置。官网支持文件投递、批注和本地 WebM 录制。
+### 开启会议
 
-邀请 `https://runmeet.stream/#runmeet://IPv4:端口/凭证#证书指纹` 可直接由原生应用解析，不依赖官网。官网浏览器直接连接会议服务端，需提供浏览器信任且包含公网 IP 的证书（服务端 `-cert fullchain.pem -key private.pem`）。原生应用支持默认的自签名证书。
+1. 放行 TCP 8443。使用内置 TURN 时，另放行 TCP/UDP 3478 和 UDP 50000–50100。路由器需做同端口映射。
+2. 访问 `https://公网IP:8443/`，核对启动日志中的证书指纹，用 `runmeet-data/admin.key` 登录。
+3. 保存公网 IPv4 和端口，输入主题，开启会议。只分享邀请或二维码。会议结束或服务端重启后，旧邀请失效。
+
+## 客户端入会
+
+Windows x64 解压后运行 `RunMeet/RunMeet.exe`，可导入二维码图片。Android 10+ 安装 APK 后扫码。两端都能粘贴邀请，填写名字后加入。Android 目前为调试签名。
+
+## Web 入会限制
+
+从[官网](https://runmeet.stream/)入会时，浏览器直连服务端。须用 `-cert fullchain.pem -key private.pem` 配置包含公网 IP 的受信证书。默认自签名证书请用原生客户端。
+
+## 会议优化
+
+- **连接**：参会者优先直连，失败后尝试 TURN 中继。人数越多，上行带宽需求越高，带宽紧张时先关摄像头。
+- **共享范围**：Windows 可共享整个显示器或单个窗口。演示文档时选单窗口，避免带入桌面通知。
+- **画质**：Windows 共享文字选 12 fps，播放视频选 30 fps，网络不稳选 8 fps。多人观看时共用 10 Mbps 共享码率预算。
+- **静态画面**：Windows 跳过内容相同的采集帧，每两秒刷新一次。翻页或移动窗口时恢复更新。
+- **局部放大**：两个 Windows 客户端之间可点“框选高清”，由发送端裁剪原画面。点击“恢复全景”退出，不影响其他人。
 
 ## 构建与发布
 
-Windows x64 上安装 JDK 17 并设置 `JAVA_HOME` 后，在项目根目录用 PowerShell 运行 `./windows/package.ps1`。脚本编译 Kotlin、打包运行时并启动客户端检查 Compose 与 WebRTC。解压 `dist/runmeet-windows.zip` 后运行 `RunMeet/RunMeet.exe`，无需另装 Java。
-
-Go 1.24+，`make test build`，浏览器测试 `npm ci`、`npx playwright install --with-deps chromium`、`npm test`。原生端需要 JDK 17，`make windows` 生成 Windows 依赖目录，`make android` 需要 SDK 35 和 Build Tools 35.0.0。Actions 在 Windows 上使用 jpackage 打包，Linux 上编译各平台服务端和 Android Debug APK、归档静态官网。推送与 VERSION 匹配的 vMAJOR.MINOR.PATCH 标签后发布至 GitHub Releases 和 GHCR。Android 使用调试签名，跨构建可能需要重新安装。
+`make help` 查看命令。`make server` 编译服务端，`make website` 单独生成静态目录 `dist/website/`。推送匹配 `VERSION` 的版本标签后，CI 发布客户端、服务端和镜像。见[发布流程](CONTRIBUTING.md#发布流程)。

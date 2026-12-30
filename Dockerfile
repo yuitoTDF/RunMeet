@@ -1,13 +1,16 @@
-FROM golang:1.26-alpine AS build
-WORKDIR /src
+FROM --platform=$BUILDPLATFORM alpine:3.23 AS setup
+RUN mkdir -p /data/runmeet-data && chmod 700 /data/runmeet-data
+
+FROM alpine:3.23
+ARG TARGETARCH
 ARG VERSION
-COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X runmeet/ui.Version=${VERSION:-0.1.0}" -o /runmeet-server ./cmd/server
-FROM alpine:3.21
-RUN adduser -D -u 10001 runmeet
-COPY --from=build /runmeet-server /usr/local/bin/runmeet-server
-RUN mkdir /data && chown runmeet /data
+LABEL org.opencontainers.image.source="https://github.com/yuitoTDF/RunMeet" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
+COPY --from=setup --chown=10001:10001 /data /data
+COPY --chmod=755 dist/server/runmeet-server-${VERSION}-linux-${TARGETARCH} /usr/local/bin/runmeet-server
+COPY LICENSE /usr/share/licenses/runmeet/LICENSE
 WORKDIR /data
-USER runmeet
-EXPOSE 8443 3478/udp 3478/tcp 50000-50100/udp
+USER 10001:10001
+EXPOSE 8443/tcp 3478/udp 3478/tcp 50000-50100/udp
 ENTRYPOINT ["/usr/local/bin/runmeet-server"]

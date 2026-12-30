@@ -1,0 +1,21 @@
+name: 功能建议
+description: 描述希望改善的使用场景
+title: "[Feature] "
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与当前困难
+      description: 哪一端的哪一步遇到了问题？现有方案有什么限制？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 期望行为与验收方式
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: 可选方案和兼容性影响

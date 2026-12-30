@@ -1,0 +1,6 @@
+{
+  "name": "runmeet-tests",
+  "private": true,
+  "scripts": { "test": "node meeting.cjs" },
+  "devDependencies": { "playwright": "1.66.1" }
+}

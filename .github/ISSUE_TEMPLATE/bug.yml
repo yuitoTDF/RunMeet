@@ -1,0 +1,39 @@
+name: 故障报告
+description: 报告可复现的问题或异常行为
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请删去邀请、证书私钥、管理密钥、IP 和参会者信息。安全问题请走私密报告渠道。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及组件
+      multiple: true
+      options: [服务端, Docker, Windows, Android, 官网, 构建与发布]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本和环境
+      placeholder: 服务端版本、客户端版本、操作系统或浏览器、网络类型
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从启动或入会开始，注明参与人数和入会顺序。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期望结果与实际表现
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志或截图

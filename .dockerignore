@@ -1,9 +1,7 @@
-node_modules
-dist
-.git
-.env
-runmeet-data
-**/*.key
-**/*.pem
-windows
-android
+**
+!LICENSE
+!dist/
+dist/*
+!dist/server/
+dist/server/*
+!dist/server/runmeet-server-*-linux-*

@@ -14,5 +14,5 @@ dependencies {
  implementation 'net.java.dev.jna:jna-platform:5.17.0'
 }
 kotlin { jvmToolchain(17) }
-sourceSets.main.kotlin.srcDir('../native')
+sourceSets.main.kotlin.srcDir('../shared')
 tasks.register('bundle', Sync){dependsOn jar;from jar;from configurations.runtimeClasspath;into layout.buildDirectory.dir('bundle')}

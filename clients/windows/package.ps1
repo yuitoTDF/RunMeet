@@ -1,14 +1,14 @@
 $ErrorActionPreference = 'Stop'
-Push-Location (Split-Path $PSScriptRoot)
+Push-Location (Split-Path (Split-Path $PSScriptRoot))
 try {
     $version = (Get-Content VERSION -Raw).Trim()
     $stage = Join-Path $PSScriptRoot "build/package-$([guid]::NewGuid())"
     $image = Join-Path $stage 'RunMeet'
-    & .\android\gradlew.bat -p windows bundle
+    & .\clients\gradlew.bat -p clients/windows bundle
     if ($LASTEXITCODE) { throw 'Windows compilation failed' }
 
     & "$env:JAVA_HOME\bin\jpackage.exe" --type app-image --name RunMeet `
-        --input windows/build/bundle --main-jar RunMeet.jar --main-class dev.runmeet.MainKt `
+        --input clients/windows/build/bundle --main-jar RunMeet.jar --main-class dev.runmeet.MainKt `
         --dest $stage --app-version $version --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.charsets,jdk.localedata `
         --java-options '-Dfile.encoding=UTF-8'
     if ($LASTEXITCODE) { throw 'jpackage failed' }
@@ -26,10 +26,10 @@ try {
     $proc.WaitForExit()
     Get-Content $log, $errLog
     if ($proc.ExitCode -ne 0) { throw "Startup failed: $($proc.ExitCode)" }
-    Get-Content $env:RUNMEET_SMOKE_RESULT
-    New-Item -ItemType Directory -Path dist -Force | Out-Null
-    Compress-Archive $image dist/runmeet-windows.zip -Force
-    Get-FileHash dist/runmeet-windows.zip
+    if ((Get-Content $env:RUNMEET_SMOKE_RESULT -Raw) -ne 'Compose and WebRTC ready') { throw 'Startup check failed' }
+    New-Item -ItemType Directory -Path dist/windows -Force | Out-Null
+    Compress-Archive $image dist/windows/runmeet-windows.zip -Force
+    Get-FileHash dist/windows/runmeet-windows.zip
     Remove-Item -Recurse -Force $stage
 } finally {
     Remove-Item Env:RUNMEET_SMOKE_RESULT -ErrorAction SilentlyContinue
