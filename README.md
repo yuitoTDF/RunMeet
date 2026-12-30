@@ -25,11 +25,11 @@ GitHub 为主仓库。main 和 PR 在 Actions 构建并保留 runmeet-binaries�
 ```sh
 # 私有包先用有 read:packages 权限的账户登录
 oras login ghcr.io
-oras pull ghcr.io/yuitotdf/runmeet:v0.1.0
+oras pull ghcr.io/yuitotdf/runmeet:v0.1.1
 sha256sum -c SHA256SUMS
 ```
 
-Gitea 保留原仓库及权限，由本机每十分钟同步新增分支、快进更新及标签。发生分叉或标签冲突时人工处理，不自动删除远端引用。
+Gitea 保留原仓库及权限，应使用原生拉取镜像同步 GitHub 分支及标签。
 
 ## 官方 Web 客户端
 

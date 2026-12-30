@@ -33,6 +33,7 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm test
+      - uses: android-actions/setup-android@v3
       - name: Build Android
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
