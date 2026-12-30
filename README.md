@@ -17,13 +17,15 @@ chmod +x runmeet-server-0.2.1-linux-amd64
 
 ### Docker
 
-Linux 可用主机网络保留 TURN 端口。数据卷保存管理密钥和公网地址。第二条命令显示管理密钥，请勿转发。
+Linux 主机网络可保留 TURN 端口。数据卷保存配置。第二条命令显示管理密钥，请勿转发。
 
 ```sh
 docker run -d --name runmeet --restart unless-stopped --network host \
   -v runmeet-data:/data ghcr.io/yuitotdf/runmeet-server:v0.2.1
 docker exec runmeet cat /data/runmeet-data/admin.key
 ```
+
+也可在仓库根目录执行 `make docker`，将上面的镜像名换为 `runmeet-server:v0.2.1`。本地构建需要 Go 和 Docker Buildx。
 
 ### 开启会议
 
