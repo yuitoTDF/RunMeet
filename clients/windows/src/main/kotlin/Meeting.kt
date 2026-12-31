@@ -26,10 +26,25 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
     private val factory by lazy(createFactory)
     private val audio by lazy { factory.createAudioTrack("mic", factory.createAudioSource(AudioOptions())).apply { setEnabled(false) } }
     private val camera by lazy { VideoDeviceSource() }
+    private var selectedCamera: VideoDevice? = null
     val video by lazy { factory.createVideoTrack("camera", camera).apply { setEnabled(false) } }
     val share by lazy { Screen(factory) }
     var mic by mutableStateOf(false)
     var cam by mutableStateOf(false)
+    var rotation by mutableIntStateOf(0)
+    var mirrored by mutableStateOf(false)
+
+    fun videoDevices() = runCatching { MediaDevices.getVideoCaptureDevices() }.getOrDefault(emptyList())
+
+    fun selectCamera(device: VideoDevice) = attempt {
+        if (cam) camera.stop()
+        selectedCamera = device
+        camera.setVideoCaptureDevice(device)
+        if (cam) camera.start()
+    }
+
+    fun rotate() { rotation = (rotation + 90) % 360 }
+    fun toggleMirror() { mirrored = !mirrored }
 
     fun attempt(action: () -> Unit) {
         runCatching(action).onFailure { status = it.message ?: "操作失败，请检查设备和连接" }
@@ -43,7 +58,9 @@ class Meeting(createFactory: () -> PeerConnectionFactory = { PeerConnectionFacto
 
     fun toggleVideo() = attempt {
         if (cam) camera.stop() else {
-            camera.setVideoCaptureDevice(MediaDevices.getVideoCaptureDevices().firstOrNull() ?: error("没有摄像头"))
+            val device = selectedCamera ?: videoDevices().firstOrNull() ?: error("没有摄像头")
+            selectedCamera = device
+            camera.setVideoCaptureDevice(device)
             camera.start()
         }
         cam = !cam
