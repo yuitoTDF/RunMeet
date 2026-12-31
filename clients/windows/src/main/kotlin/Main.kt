@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,7 +56,11 @@ private class VideoPixels {
     }
 }
 
-@Composable private fun Picture(track: VideoTrack, peer: Meeting.Peer? = null) {
+@Composable private fun Picture(track: VideoTrack, peer: Meeting.Peer? = null, rotation: Int = 0, mirrored: Boolean = false) {
+    val transform = Modifier.graphicsLayer {
+        rotationZ = rotation.toFloat()
+        scaleX = if (mirrored) -1f else 1f
+    }
     val zoom = remember(track, peer?.sharing) { if (peer?.sharing == true) ShareZoom() else null }
     var image by remember(track) { mutableStateOf<ImageBitmap?>(null) }
     DisposableEffect(track, zoom) {
@@ -78,16 +83,16 @@ private class VideoPixels {
     }
     val img = image ?: return
     if (zoom == null) {
-        Image(img, "视频", Modifier.fillMaxSize(), contentScale = if (peer == null) ContentScale.Crop else ContentScale.Fit)
+        Image(img, "视频", transform.fillMaxSize(), contentScale = if (peer == null) ContentScale.Crop else ContentScale.Fit)
         return
     }
     var preview by remember(zoom) { mutableStateOf<ImageBitmap?>(null) }
     if (peer != null && peer.canCrop) zoom.Sync(peer::requestZoom) { preview = image }
     Box(Modifier.aspectRatio(zoom.aspect).shareGestures(zoom)) {
         if (zoom.received.scale > 1f) preview?.let {
-            Image(it, null, Modifier.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
+            Image(it, null, transform.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
         }
-        Image(img, "共享屏幕", Modifier.fillMaxSize().shareLayer(zoom), contentScale = ContentScale.FillBounds)
+        Image(img, "共享屏幕", transform.fillMaxSize().shareLayer(zoom), contentScale = ContentScale.FillBounds)
     }
 }
 
@@ -142,25 +147,41 @@ fun main(args: Array<String>) = application {
     val state = remember { RoomState() }
     var picking by remember { mutableStateOf(false) }
     val share = meeting.share
-    val people = listOf(Person("self", "$nick（我）", meeting.mic, meeting.cam) { Picture(meeting.video) }) +
-        meeting.peers.values.map { p ->
-            Person(p.id, p.name, p.microphone, p.cameraOn, p.sharing, p.recording) {
-                p.visible?.let { Picture(it, p) }
-            }
+    val people = listOf(Person("self", "$nick（我）", meeting.mic, meeting.cam) {
+        Picture(meeting.video, rotation = meeting.rotation, mirrored = meeting.mirrored)
+    }) + meeting.peers.values.map { p ->
+        Person(p.id, p.name, p.microphone, p.cameraOn, p.sharing, p.recording) {
+            p.visible?.let { Picture(it, p, meeting.rotation, meeting.mirrored) }
         }
+    }
     Room(state, meeting.title, people, meeting.messages, meeting.status, { meeting.status = "" },
         meeting::toggleMic, meeting::toggleVideo, { meeting.attempt { meeting.chat(it) } }, { meeting.leave() },
         share = {
             if (share.active) meeting.attempt { share.stop(); meeting.update() } else picking = true
         }, sharing = share.active) {
-        var open by remember { mutableStateOf(false) }
-        Box {
-            TextButton({ open = true }) { Text("${share.profile.label} · ${share.profile.fps} fps  ▾", color = Mint) }
-            DropdownMenu(open, { open = false }) {
-                Quality.entries.forEach { q ->
-                    DropdownMenuItem(text = { Text("${q.label} · ${q.fps} fps") }, onClick = {
-                        open = false; meeting.attempt { share.quality(q); meeting.update() }
-                    })
+        var qualityOpen by remember { mutableStateOf(false) }
+        var cameraOpen by remember { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ meeting.rotate() }) { Text("旋转 ${meeting.rotation}°", color = Mint) }
+            TextButton({ meeting.toggleMirror() }) { Text(if (meeting.mirrored) "取消镜像" else "镜像", color = Mint) }
+            Box {
+                TextButton({ qualityOpen = true }) { Text("${share.profile.label} · ${share.profile.fps} fps  ▾", color = Mint) }
+                DropdownMenu(qualityOpen, { qualityOpen = false }) {
+                    Quality.entries.forEach { q ->
+                        DropdownMenuItem(text = { Text("${q.label} · ${q.fps} fps") }, onClick = {
+                            qualityOpen = false; meeting.attempt { share.quality(q); meeting.update() }
+                        })
+                    }
+                }
+            }
+            Box {
+                TextButton({ cameraOpen = true }) { Text("摄像头 ▾", color = Mint) }
+                DropdownMenu(cameraOpen, { cameraOpen = false }) {
+                    meeting.videoDevices().forEach { device ->
+                        DropdownMenuItem(text = { Text(device.name.orEmpty().ifBlank { "摄像头" }) }, onClick = {
+                            cameraOpen = false; meeting.selectCamera(device)
+                        })
+                    }
                 }
             }
         }
@@ -193,7 +214,7 @@ fun main(args: Array<String>) = application {
                 itemsIndexed(sources) { i, source ->
                     Row(Modifier.fillMaxWidth().clickable { selected = source }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected == source, { selected = source })
-                        Text(source.title.ifBlank { (if (windowMode) "窗口" else "显示器") + " ${i + 1}" },
+                        Text(source.title.orEmpty().ifBlank { (if (windowMode) "窗口" else "显示器") + " ${i + 1}" },
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
