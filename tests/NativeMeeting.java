@@ -7,6 +7,7 @@ import dev.onvoid.webrtc.media.video.VideoTrackSink;
 import dev.onvoid.webrtc.media.video.desktop.ScreenCapturer;
 import dev.onvoid.webrtc.media.video.desktop.WindowCapturer;
 import dev.runmeet.Meeting;
+import dev.runmeet.ChatMessage;
 import dev.runmeet.Screen;
 import dev.runmeet.Viewport;
 import java.io.BufferedReader;
@@ -113,8 +114,9 @@ class NativeMeeting {
             Meeting a = client(), b = client();
             var done = new CompletableFuture<Void>();
             SwingUtilities.invokeAndWait(() -> {
+                a.toggleMic();
                 a.join(invite, "Alice");
-                b.join(invite.substring(invite.indexOf("runmeet://")), "Bob");
+                b.join(invite.substring(invite.indexOf("runmeet://")), "Bob：设计");
                 new Timer(100, new ActionListener() {
                     boolean sentLeave;
                     final ShareCheck share = new ShareCheck();
@@ -138,7 +140,10 @@ class NativeMeeting {
                                 done.complete(null);
                             }
                         } else if (!a.getPeers().isEmpty() && !b.getPeers().isEmpty()) {
-                            if (a.getMessages().contains("Bob：pong") && b.getMessages().contains("Alice：ping")) {
+                            if (a.getMessages().contains(new ChatMessage("Bob：设计", "pong")) &&
+                                    b.getMessages().contains(new ChatMessage("Alice", "ping"))) {
+                                if (!b.getPeers().values().iterator().next().getMicrophone()) return;
+                                if (a.getConnecting() || b.getConnecting()) throw new AssertionError("Still connecting");
                                 if (!share.advance(a, b)) return;
                                 System.out.println("Native bidirectional data channel OK");
                                 a.leave("");

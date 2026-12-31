@@ -5,16 +5,13 @@ import android.os.Handler
 import android.os.Looper
 import android.Manifest.permission.*
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
+import androidx.compose.foundation.background
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.*
@@ -28,8 +25,8 @@ class MainActivity : ComponentActivity() {
     private var nick by mutableStateOf("")
     private var status by mutableStateOf("")
     private var titleText by mutableStateOf("")
-    private var chat by mutableStateOf("")
-    private val messages = mutableStateListOf<String>()
+    private var connecting by mutableStateOf(false)
+    private val messages = mutableStateListOf<ChatMessage>()
     private val peers = mutableStateMapOf<String, Link>()
     private var socket: WebSocket? = null
     private var ice = listOf<PeerConnection.IceServer>()
@@ -44,10 +41,18 @@ class MainActivity : ComponentActivity() {
     private var helper: SurfaceTextureHelper? = null
     private var source: VideoSource? = null
     private var sound: AudioSource? = null
-    private val scan = registerForActivityResult(ScanContract()) { it.contents?.let { value -> invite=value } }
+    private val scan = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.trim()?.let { value ->
+            if (invitationAddress(value) == null) status = "这不是有效的会议二维码"
+            else { invite = value; status = "" }
+        }
+    }
     private val permission = registerForActivityResult(RequestMultiplePermissions()) { result ->
-        if(result[RECORD_AUDIO]==true) toggle(true)
-        if(result[CAMERA]==true) toggle(false)
+        when {
+            result[RECORD_AUDIO] == true -> toggle(true)
+            result[CAMERA] == true -> toggle(false)
+            else -> status = "未获得设备权限，请在系统设置中允许访问"
+        }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,61 +60,70 @@ class MainActivity : ComponentActivity() {
         factory=PeerConnectionFactory.builder().setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)).setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
         invite=intent.dataString ?: prefs.getString("invite","").orEmpty()
         nick=prefs.getString("name","").orEmpty()
-        setContent { MaterialTheme {
-            Scaffold { inset -> LazyColumn(Modifier.padding(inset).fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                item { Text(titleText.ifEmpty { "RunMeet" },style=MaterialTheme.typography.headlineLarge) }
-                if(titleText.isEmpty()) {
-                    item { OutlinedTextField(nick,{nick=it.take(24)},label={Text("名字")}) }
-                    item { OutlinedTextField(invite,{invite=it.trim()},label={Text("入会邀请")}) }
-                    item { FilledTonalButton(onClick={scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))}) { Text("扫描二维码") } }
-                    item { Button(onClick={runCatching { joinRoom() }.onFailure { status="邀请格式错误" }}) { Text("加入会议") } }
-                    item { Text(status) }
-                } else {
-                    item { Row {
-                        Button(onClick={permission.launch(arrayOf(RECORD_AUDIO))}) { Text(if(mic) "静音" else "开麦") }
-                        FilledTonalButton(onClick={permission.launch(arrayOf(CAMERA))}) { Text(if(cam) "关相机" else "开相机") }
-                        TextButton(onClick={leave("")}) { Text("离开") }
-                    } }
-                    if(cam) item { Picture(video) }
-                    items(peers.keys.toList(), key = { it }) { id ->
-                        peers[id]?.let { link ->
-                            Text(link.label + if (link.sharing) " · 屏幕共享" else "")
-                            link.selected?.let { track ->
-                                if (link.sharing) SharedScreen(track, egl.eglBaseContext, link.canCrop, link::requestZoom)
-                                else Picture(track)
-                            }
-                        }
-                    }
-                    item { OutlinedTextField(chat,{chat=it.take(1000)},label={Text("消息")});Button(onClick={if(chat.isNotBlank()){broadcast(JSONObject().put("text",chat));messages.add("我：$chat");chat=""}}){Text("发送")} }
-                    items(messages.reversed()) { Text(it) }
+        setContent {
+            val inCall = titleText.isNotEmpty()
+            SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !inCall
+                    isAppearanceLightNavigationBars = !inCall
                 }
-            } }
-        } }
-    }
-    @Composable fun Picture(track: VideoTrack?) {
-        if(track==null)return
-        key(track) {
-            val view=remember { SurfaceViewRenderer(this).apply { init(egl.eglBaseContext,null) } }
-            AndroidView(factory={view},modifier=Modifier.fillMaxWidth().height(210.dp))
-            DisposableEffect(track) { track.addSink(view);onDispose { runCatching { track.removeSink(view) };view.release() } }
+            }
+            Box(Modifier.fillMaxSize().background(if (inCall) Night else Paper).safeDrawingPadding().imePadding()) {
+                RunMeetTheme(inCall) {
+                    val microphone = { permission.launch(arrayOf(RECORD_AUDIO)) }
+                    val camera = { permission.launch(arrayOf(CAMERA)) }
+                    if (!inCall) {
+                        BackHandler(connecting) { leave("") }
+                        Lobby(nick, { nick = it }, invite, { invite = it; status = "" }, "扫描二维码", {
+                            if (cam) toggle(false)
+                            scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                        }, mic, cam, microphone, camera, status, connecting, { leave("") }, {
+                            runCatching { joinRoom() }.onFailure { status = "请核对会议邀请" }
+                        }) { Picture(video) }
+                    } else {
+                        val room = remember { RoomState() }
+                        BackHandler { room.back() }
+                        val people = listOf(Person("self", "${nick.trim()}（我）", mic, cam) { Picture(video) }) +
+                            peers.values.map { link ->
+                                Person(link.id, link.label, link.media.optBoolean(0), link.media.optBoolean(1),
+                                    link.sharing, link.recording) {
+                                    link.selected?.let { track ->
+                                        if (link.sharing) SharedScreen(track, egl.eglBaseContext, link.canCrop, link::requestZoom)
+                                        else Picture(track)
+                                    }
+                                }
+                            }
+                        Room(room, titleText, people, messages, status, { status = "" }, microphone, camera,
+                            { text -> broadcast(JSONObject().put("text", text)); messages.add(ChatMessage(null, text)) }, { leave("") })
+                    }
+                }
+            }
         }
     }
+    @Composable private fun Picture(track: VideoTrack?) {
+        if (track != null) CameraPicture(track, egl.eglBaseContext, mirror = track === video && frontFacing)
+    }
+    private var frontFacing = false
     private fun toggle(isAudio:Boolean) {
-        if(titleText.isEmpty()) return
+        status = ""
+        runCatching { setDevice(isAudio) }.onFailure { status = "打开设备失败，请检查权限或设备占用" }
+    }
+    private fun setDevice(isAudio: Boolean) {
         if(isAudio){
             if(audio==null){sound=factory.createAudioSource(MediaConstraints());audio=factory.createAudioTrack("mic",sound)}
             mic=!mic;audio?.setEnabled(mic)
         } else {
             if(capture==null){
                 val cams=Camera2Enumerator(this)
-                val device=cams.deviceNames.firstOrNull { cams.isFrontFacing(it) } ?: cams.deviceNames.firstOrNull() ?: return
-                capture=cams.createCapturer(device,null) ?: return
+                val device=cams.deviceNames.firstOrNull { cams.isFrontFacing(it) } ?: cams.deviceNames.firstOrNull() ?: error("没有摄像头")
+                frontFacing = cams.isFrontFacing(device)
+                capture=cams.createCapturer(device,null) ?: error("无法打开摄像头")
                 source=factory.createVideoSource(false);helper=SurfaceTextureHelper.create("camera",egl.eglBaseContext)
                 capture?.initialize(helper,applicationContext,source!!.capturerObserver)
                 video=factory.createVideoTrack("camera",source)
             }
+            if(!cam)capture?.startCapture(960,540,24) else capture?.stopCapture()
             cam=!cam
-            if(cam)capture?.startCapture(960,540,24) else capture?.stopCapture()
             video?.setEnabled(cam)
         }
         peers.values.forEach { it.attach() };broadcast(state())
@@ -118,7 +132,7 @@ class MainActivity : ComponentActivity() {
     private fun broadcast(json:JSONObject)=peers.values.forEach { it.send(json) }
     private fun joinRoom(){
         require(nick.isNotBlank())
-        socket?.cancel();status="正在连接…"
+        socket?.cancel();status=""
         val user=nick.trim();val saved=invite
         socket=connect(saved,object:WebSocketListener(){
             override fun onOpen(ws:WebSocket,response:Response){ws.send(JSONObject().put("name",user).toString())}
@@ -128,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 if(socket!==ws)return@post
                 val j=JSONObject(text);val id=j.optString("id")
                 when(j.optString("kind")){
-                    "ready"->{titleText=j.getString("title");prefs.edit().putString("invite",saved).putString("name",user).apply()
+                    "ready"->{connecting=false;titleText=j.getString("title");prefs.edit().putString("invite",saved).putString("name",user).apply()
                         val servers=j.getJSONArray("ice");ice=List(servers.length()){i->val s=servers.getJSONObject(i);val urls=s.getJSONArray("urls");PeerConnection.IceServer.builder(List(urls.length()){urls.getString(it)}).setUsername(s.getString("username")).setPassword(s.getString("credential")).createIceServer()}}
                     "existing","new"->{val link=Link(id,j.getString("name"));peers[id]=link;if(j.getString("kind")=="existing")link.offer()}
                     "left"->peers.remove(id)?.close()
@@ -136,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 }
             }}
         })
+        connecting = true
     }
     private inner class Link(val id:String,val label:String):PeerConnection.Observer,DataChannel.Observer {
         var selected by mutableStateOf<VideoTrack?>(null)
@@ -146,7 +161,8 @@ class MainActivity : ComponentActivity() {
         val pc=factory.createPeerConnection(PeerConnection.RTCConfiguration(ice).apply { sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN },this)!!
         val dc=pc.createDataChannel("room",DataChannel.Init().apply { negotiated=true;this.id=0 })
         var closed=false
-        var media=JSONArray()
+        var media by mutableStateOf(JSONArray())
+        var recording by mutableStateOf(false)
         val pending=mutableListOf<IceCandidate>()
         var ready=false
         init { dc.registerObserver(this) }
@@ -164,7 +180,7 @@ class MainActivity : ComponentActivity() {
         fun observer(done:()->Unit={}):SdpObserver=object:SdpObserver {
             override fun onCreateSuccess(s:SessionDescription){post { pc.setLocalDescription(observer { relay(JSONObject().put("sdp",JSONObject().put("type",s.type.canonicalForm()).put("sdp",s.description))) },s) }}
             override fun onSetSuccess()=post(done)
-            override fun onSetFailure(error:String)=post { messages.add(error) }
+            override fun onSetFailure(error:String)=post { status = error }
             override fun onCreateFailure(error:String)=onSetFailure(error)
         }
         fun signal(j:JSONObject){
@@ -191,10 +207,11 @@ class MainActivity : ComponentActivity() {
                 val j = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return@post
                 j.optJSONArray("media")?.let {
                     media = it
+                    recording = j.optBoolean("recording")
                     canCrop = j.optBoolean("canCrop")
                     select()
                 }
-                if (j.has("text")) messages.add("$label：${j.optString("text")}")
+                if (j.has("text")) messages.add(ChatMessage(label, j.optString("text")))
             }
         }
         override fun onStateChange()=post {send(state())}
@@ -211,6 +228,7 @@ class MainActivity : ComponentActivity() {
         override fun onRenegotiationNeeded(){}
     }
     private fun leave(reason:String){
+        connecting = false
         socket?.cancel();socket=null;peers.values.forEach {it.close()};peers.clear();messages.clear()
         if(cam)capture?.stopCapture();cam=false;mic=false;audio?.setEnabled(false);video?.setEnabled(false);titleText="";status=reason
     }

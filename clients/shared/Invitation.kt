@@ -9,11 +9,22 @@ import okhttp3.*
 
 private val invite = Regex("runmeet://([0-9.]+):([0-9]{1,5})/([A-Za-z0-9_-]{32})#([0-9a-f]{64})")
 
-fun connect(raw: String, listener: WebSocketListener): WebSocket {
-    val (_, host, port, token, pin) = requireNotNull(invite.matchEntire(raw.removePrefix("https://runmeet.stream/#"))).groupValues
+private fun parseInvite(raw: String): List<String> {
+    val fields = requireNotNull(invite.matchEntire(raw.removePrefix("https://runmeet.stream/#"))).groupValues
+    val (_, host, port) = fields
     val parts = host.split('.')
     require(parts.size == 4 && parts.all { it.toInt() in 0..255 && it.toInt().toString() == it })
     require(port.toInt() in 1..65535)
+    return fields
+}
+
+internal fun invitationAddress(raw: String): String? = runCatching {
+    val (_, host, port) = parseInvite(raw)
+    "$host:$port"
+}.getOrNull()
+
+fun connect(raw: String, listener: WebSocketListener): WebSocket {
+    val (_, host, port, token, pin) = parseInvite(raw)
     val trust = object : X509TrustManager {
         override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) { throw CertificateException() }

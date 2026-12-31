@@ -37,6 +37,9 @@ docker exec runmeet cat /data/runmeet-data/admin.key
 
 Windows x64 解压后运行 `RunMeet/RunMeet.exe`，可导入二维码图片。Android 10+ 安装 APK 后扫码。两端都能粘贴邀请，填写名字后加入。Android 目前为调试签名。
 
+- **入会前**：麦克风和摄像头默认关闭，可先预览画面、调整开关，再确认邀请中的服务器地址。
+- **会议中**：点成员画面置顶。共享开始时自动切到演示，点右上角展开。聊天和成员列表从电脑右侧或手机底部打开。
+
 ## Web 入会限制
 
 从[官网](https://runmeet.stream/)入会时，浏览器直连服务端。须用 `-cert fullchain.pem -key private.pem` 配置包含公网 IP 的受信证书。默认自签名证书请用原生客户端。
