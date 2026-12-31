@@ -118,6 +118,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNMEET_RELEASE_PAT }}
         run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           tag="v${{ needs.release-gate.outputs.version }}"
           if ! git show-ref --verify --quiet "refs/tags/$tag"; then
             git tag -a "$tag" "$GITHUB_SHA" -m "RunMeet $tag"
