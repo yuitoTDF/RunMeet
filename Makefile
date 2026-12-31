@@ -5,7 +5,7 @@ GOARCH ?= $(shell go env GOARCH)
 SERVER := dist/server/runmeet-server-$(VERSION)-$(GOOS)-$(GOARCH)$(if $(filter windows,$(GOOS)),.exe)
 IMAGE ?= runmeet-server:v$(VERSION)
 
-.PHONY: help server servers website build windows package-windows android android-release test test-web docker release changeset version tag-release clean
+.PHONY: help server servers website build windows package-windows android android-release test test-web docker release clean
 
 help: ## 查看命令和构建产物
 	@echo 'RunMeet $(VERSION) · make <目标>'
@@ -54,15 +54,6 @@ test-web: build ## 运行双浏览器会议测试（先在 tests/ 安装 Playwri
 docker: ## 构建本机架构 Linux 镜像（Docker Buildx，可设 IMAGE 和 GOARCH）
 	$(MAKE) server GOOS=linux GOARCH=$(GOARCH)
 	docker buildx build --load --platform linux/$(GOARCH) --build-arg VERSION=$(VERSION) -t $(IMAGE) .
-
-changeset: ## 交互式添加一条版本变更（Python 3.10+）
-	@python3 scripts/changesets.py add
-
-version: ## 汇总变更并更新 VERSION 和 CHANGELOG.md（通常由 CI 执行）
-	@python3 scripts/changesets.py version
-
-tag-release: ## 管理员为已合并的版本提交推送带注释的发布标签
-	bash scripts/tag-release.sh
 
 release: ## 验证签名并汇总客户端及六个服务端，生成 dist/release/ 和 SHA256SUMS
 	bash scripts/release.sh

@@ -56,4 +56,4 @@ Android 从 v0.3.0 起使用[固定签名](clients/android/release.sha256)。已
 
 ## 构建与发布
 
-`make help` 查看命令。`make server` 编译服务端，`make website` 单独生成静态目录 `dist/website/`。用 `make changeset` 记录变更，CI 汇总版本和日志。见[发布流程](CONTRIBUTING.md#发布流程)。
+`make help` 查看命令。`make server` 编译服务端，`make website` 单独生成静态目录 `dist/website/`。功能 PR 直接更新 `VERSION` 和 `CHANGELOG.md`，合并后 CI 自动发布。见[发布流程](CONTRIBUTING.md#发布流程)。
