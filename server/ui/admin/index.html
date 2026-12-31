@@ -16,9 +16,13 @@
         </div>
         <button id="logout" class="outline" hidden>退出管理</button>
       </header>
-      <form class="card" id="login">
+      <form class="card" id="login" method="post" autocomplete="on">
+        <input type="text" name="username" autocomplete="username" value="admin" hidden />
         <label for="key">管理密钥</label>
-        <div class="actions"><input id="key" type="password" autocomplete="current-password" required placeholder="服务端数据目录中的 admin.key"/><button>登录</button></div>
+        <div class="actions">
+          <input id="key" name="password" type="password" autocomplete="current-password" required placeholder="服务端数据目录中的 admin.key" />
+          <button type="submit">登录</button>
+        </div>
       </form>
       <p id="error" role="alert"></p>
       <section class="grid" hidden>
