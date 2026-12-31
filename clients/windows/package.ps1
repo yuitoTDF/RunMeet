@@ -9,7 +9,8 @@ try {
 
     & "$env:JAVA_HOME\bin\jpackage.exe" --type app-image --name RunMeet `
         --input clients/windows/build/bundle --main-jar RunMeet.jar --main-class dev.runmeet.MainKt `
-        --dest $stage --app-version $version --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.charsets,jdk.localedata `
+        --dest $stage --icon clients/windows/src/main/resources/runmeet.ico --app-version $version `
+        --add-modules java.se,jdk.unsupported,jdk.crypto.ec,jdk.charsets,jdk.localedata `
         --java-options '-Dfile.encoding=UTF-8'
     if ($LASTEXITCODE) { throw 'jpackage failed' }
 
