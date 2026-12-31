@@ -25,12 +25,23 @@ fi
 test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" || exit 0
 git push --force-with-lease="refs/heads/$branch:$previous" origin "HEAD:refs/heads/$branch"
 
-# GITHUB_TOKEN pushes don't trigger pull_request checks on an already open PR.
+# The PAT also lets this job create the version PR and trigger its checks.
 pr=$(gh pr list --base main --head "$branch" --json url --jq '.[0].url // empty')
-if [[ -n $pr ]]; then
-  gh workflow run release.yml --ref "$branch"
-else
-  pr="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+if [[ -z $pr ]]; then
+  pr=$(gh pr create --base main --head "$branch" \
+    --title "chore(release): RunMeet v$version" \
+    --body "$(cat <<EOF
+## 自动版本更新
+
+本 PR 由 CI 根据 Changesets 自动生成。
+
+- 版本：$version
+- 请检查 CHANGELOG.md 与版本变更说明。
+- 合并后由管理员在版本提交运行 make tag-release，触发正式发布。
+
+请勿手动修改 VERSION 或删除已汇总的 .changeset 条目。
+EOF
+)")
 fi
 echo "[创建或查看 RunMeet v$version 版本 PR]($pr)" >> "$GITHUB_STEP_SUMMARY"
 python3 scripts/changesets.py notes >> "$GITHUB_STEP_SUMMARY"
