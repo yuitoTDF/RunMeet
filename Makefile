@@ -5,7 +5,7 @@ GOARCH ?= $(shell go env GOARCH)
 SERVER := dist/server/runmeet-server-$(VERSION)-$(GOOS)-$(GOARCH)$(if $(filter windows,$(GOOS)),.exe)
 IMAGE ?= runmeet-server:v$(VERSION)
 
-.PHONY: help server servers website build windows package-windows android test test-web docker release clean
+.PHONY: help server servers website build windows package-windows android android-release test test-web docker release changeset version tag-release clean
 
 help: ## 查看命令和构建产物
 	@echo 'RunMeet $(VERSION) · make <目标>'
@@ -39,6 +39,11 @@ android: ## 生成调试签名 APK 到 dist/android/（JDK 17、Android SDK 35�
 	@mkdir -p dist/android
 	cp clients/android/app/build/outputs/apk/debug/app-debug.apk dist/android/runmeet-android-debug.apk
 
+android-release: ## 编译未签名的正式 APK；仅发布任务持有签名密钥
+	bash clients/gradlew -p clients/android :app:assembleRelease
+	@mkdir -p dist/android
+	cp clients/android/app/build/outputs/apk/release/app-release-unsigned.apk dist/android/runmeet-android-unsigned.apk
+
 test: ## 运行 Go 竞态测试与静态检查
 	go test -race ./...
 	go vet ./...
@@ -50,7 +55,16 @@ docker: ## 构建本机架构 Linux 镜像（Docker Buildx，可设 IMAGE 和 GO
 	$(MAKE) server GOOS=linux GOARCH=$(GOARCH)
 	docker buildx build --load --platform linux/$(GOARCH) --build-arg VERSION=$(VERSION) -t $(IMAGE) .
 
-release: ## 汇总已有的客户端及六个服务端，生成 dist/release/ 和 SHA256SUMS
+changeset: ## 交互式添加一条版本变更（Python 3.10+）
+	@python3 scripts/changesets.py add
+
+version: ## 汇总变更并更新 VERSION 和 CHANGELOG.md（通常由 CI 执行）
+	@python3 scripts/changesets.py version
+
+tag-release: ## 管理员为已合并的版本提交推送带注释的发布标签
+	bash scripts/tag-release.sh
+
+release: ## 验证签名并汇总客户端及六个服务端，生成 dist/release/ 和 SHA256SUMS
 	bash scripts/release.sh
 
 clean: ## 移除 dist/ 构建产物，保留配置和依赖缓存

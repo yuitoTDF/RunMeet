@@ -9,5 +9,9 @@ clients/**/build/
 clients/**/.kotlin/
 clients/android/local.properties
 *.jks
+*.p12
+*.keystore
+*.pfx
+*.idsig
 .idea/
 hs_err_pid*.log

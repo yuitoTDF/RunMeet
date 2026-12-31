@@ -2,17 +2,17 @@
 
 RunMeet 是自托管的 WebRTC 会议工具。一个服务端同时开一场会，最多 6 人，12 小时后自动结束。原生客户端凭邀请直连服务端，无需域名。
 
-[下载](https://github.com/yuitoTDF/RunMeet/releases/latest) · [参与开发](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · 官方协作者 [@RunlingDev](https://github.com/RunlingDev)
+[下载](https://github.com/yuitoTDF/RunMeet/releases/latest) · [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · 官方协作者 [@RunlingDev](https://github.com/RunlingDev)
 
 ## 快速启动
 
 ### 二进制
 
-从下载页选取对应系统和架构的 `runmeet-server` 文件。Windows 可直接运行 `.exe`。以 Linux x64 为例：
+从下载页选取对应系统和架构的 `runmeet-server` 文件。Windows 可直接运行 `.exe`。Linux x64 下载后重命名为 `runmeet-server`：
 
 ```sh
-chmod +x runmeet-server-0.2.1-linux-amd64
-./runmeet-server-0.2.1-linux-amd64
+chmod +x runmeet-server
+./runmeet-server
 ```
 
 ### Docker
@@ -21,11 +21,11 @@ Linux 主机网络可保留 TURN 端口。数据卷保存配置。第二条命�
 
 ```sh
 docker run -d --name runmeet --restart unless-stopped --network host \
-  -v runmeet-data:/data ghcr.io/yuitotdf/runmeet-server:v0.2.1
+  -v runmeet-data:/data ghcr.io/yuitotdf/runmeet-server:latest
 docker exec runmeet cat /data/runmeet-data/admin.key
 ```
 
-也可在仓库根目录执行 `make docker`，将上面的镜像名换为 `runmeet-server:v0.2.1`。本地构建需要 Go 和 Docker Buildx。
+要固定版本，将 `latest` 换为下载页的版本标签。本地构建需 Go 和 Docker Buildx，运行 `make docker` 后使用 `runmeet-server:v$(cat VERSION)`。
 
 ### 开启会议
 
@@ -35,7 +35,9 @@ docker exec runmeet cat /data/runmeet-data/admin.key
 
 ## 客户端入会
 
-Windows x64 解压后运行 `RunMeet/RunMeet.exe`，可导入二维码图片。Android 10+ 安装 APK 后扫码。两端都能粘贴邀请，填写名字后加入。Android 目前为调试签名。
+Windows x64 解压后运行 `RunMeet/RunMeet.exe`，可导入二维码图片。Android 10+ 安装 APK 后扫码。两端都能粘贴邀请，填写名字后加入。
+
+Android 从 v0.3.0 起使用[固定签名](clients/android/release.sha256)。已装调试版（含 v0.2.1）的用户，请先备份所需数据并卸载旧版，之后可覆盖升级。
 
 - **入会前**：麦克风和摄像头默认关闭，可先预览画面、调整开关，再确认邀请中的服务器地址。
 - **会议中**：点成员画面置顶。共享开始时自动切到演示，点右上角展开。聊天和成员列表从电脑右侧或手机底部打开。
@@ -54,4 +56,4 @@ Windows x64 解压后运行 `RunMeet/RunMeet.exe`，可导入二维码图片。A
 
 ## 构建与发布
 
-`make help` 查看命令。`make server` 编译服务端，`make website` 单独生成静态目录 `dist/website/`。推送匹配 `VERSION` 的版本标签后，CI 发布客户端、服务端和镜像。见[发布流程](CONTRIBUTING.md#发布流程)。
+`make help` 查看命令。`make server` 编译服务端，`make website` 单独生成静态目录 `dist/website/`。用 `make changeset` 记录变更，CI 汇总版本和日志。见[发布流程](CONTRIBUTING.md#发布流程)。

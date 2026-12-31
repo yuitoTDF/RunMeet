@@ -44,20 +44,42 @@ CI 使用模拟音频。涉及采集或编解码时，请在真机验证麦克�
 
 ## 发布流程
 
-1. 按 SemVer 更新 `VERSION`，同步 README 示例。通过发布 PR 合并到 `main`，确认 CI 成功。Android 当前使用调试签名，跨构建升级可能需要先卸载。
-2. 仓库管理员从已合并的提交推送带注释的 `vMAJOR.MINOR.PATCH` 标签。`v*` 标签不可移动或删除。
+### 贡献者：写一条更新说明
+
+改动 `clients/`、`server/` 或 `website/` 时，运行 `make changeset`（Python 3.10+），提交生成的 `.changeset/*.md`。纯文档和 CI 改动可跳过。
+
+首行选 `major`（不兼容）、`minor`（新增功能）或 `patch`（修复），空一行后写用户能感知的变化。涉及升级时说明操作。示例：
+
+```md
+minor
+
+在 Android 上双指放大共享画面，拖动即可查看其他区域。双击恢复全景。
+```
+
+### 维护者：审核版本并发布
+
+1. `main` 检查通过后，CI 按最高级别递增一次版本，更新 `VERSION`、`CHANGELOG.md` 并清空已汇总条目。没有条目时不递增。
+2. 从 [Actions](https://github.com/yuitoTDF/RunMeet/actions/workflows/release.yml) 的 `version` 摘要打开版本 PR 链接。仓库限制机器人创建 PR，首次由维护者点击创建。后续合并会自动刷新同一 `release/after-<当前版本>` 分支，请勿手改。
+3. 检查版本和文案，按常规审批后 Squash 合并。管理员在合并后的版本提交运行以下命令。仅管理员能创建 `v*` 标签，标签不可移动或删除。
 
 ```sh
 git switch main
 git pull --ff-only
-tag="v$(cat VERSION)"
-git tag -a "$tag" -m "RunMeet $tag"
-git push origin "refs/tags/$tag"
+make tag-release
 ```
 
-3. [Actions](https://github.com/yuitoTDF/RunMeet/actions/workflows/release.yml) 测试官网、管理页、原生入会及容器启动，构建 Windows x64 ZIP、Android APK 和六个服务端。`make release` 将各平台产物和 `SHA256SUMS` 汇总至 `dist/release/`。
-4. CI 将 Linux amd64、arm64 服务端打包为 `ghcr.io/yuitotdf/runmeet-server` 的版本标签和 `latest`，用 ORAS 将同一套下载文件推送至 `ghcr.io/yuitotdf/runmeet:$tag`，最后公开 Release 草稿。
-5. 首次发布时检查两个 GHCR 包的可见性。匿名拉取镜像，在空目录下载全部 Release 附件并执行 `sha256sum -c SHA256SUMS`。官网由维护者单独部署，不上传 Release。
-6. 网络等临时错误可重跑失败任务。代码问题通过新补丁版本修复；回滚时部署上个已验证的版本标签。不要覆盖已发布附件。
+4. CD 校验标签和版本提交，签名 APK，运行 `make release` 汇总两个客户端、六个服务端与 `SHA256SUMS`。本版更新日志、下载链接、签名指纹和部署说明组成 Release 正文。
+5. CD 推送 `ghcr.io/yuitotdf/runmeet-server` 双架构镜像和 `ghcr.io/yuitotdf/runmeet` 二进制包，再公开 GitHub Release。官网单独部署。
+6. 下载全部附件执行 `sha256sum -c SHA256SUMS`。网络错误可重跑失败任务；代码问题用新补丁版本修复。回滚时部署上一个已验证标签。
+
+本地可在临时分支运行 `make version` 后用 `python3 scripts/changesets.py notes` 预览正文。Android 的次版本与补丁号各限 0–999，防止 `versionCode` 重复。
+
+### Android 签名
+
+`make android` 生成调试包，`make android-release` 生成未签名正式包。仅标签发布任务使用 GitHub Environment `android-release`，部署规则只允许 `v*` 标签。
+
+- `ANDROID_KEYSTORE_BASE64`：PKCS#12 密钥库的 Base64，别名 `runmeet`；`ANDROID_KEYSTORE_PASSWORD`：密钥库和私钥共用的密码。
+- `scripts/android-apk.sh` 通过 Build Tools 35.0.0 签名，按 `clients/android/release.sha256` 校验证书。包名、版本或证书不符，或 APK 可调试，发布都会失败。
+- 请离线保管密钥库及密码。GitHub Secrets 无法导出。恢复时使用同一密钥；换新密钥会影响已安装用户覆盖升级。
 
 分支和标签规则见 [`.github/rulesets/`](.github/rulesets/)。更改检查名称时同步更新 GitHub 上的活动规则。

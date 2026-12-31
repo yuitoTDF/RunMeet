@@ -47,6 +47,17 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Validate changesets and version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_changesets.py'
+          if [[ -n $BASE ]]; then
+            python3 scripts/changesets.py check --base "$BASE"
+          else
+            python3 scripts/changesets.py check
+          fi
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.x'
@@ -70,7 +81,7 @@ jobs:
       - name: Build Android and cross-compile servers
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          make android servers
+          make android-release servers
       - name: Check container startup and persisted configuration
         run: |
           docker build --build-arg VERSION="$(cat VERSION)" -t runmeet-test .
@@ -82,14 +93,34 @@ jobs:
         with:
           name: android-and-servers
           path: |
-            dist/android/
+            dist/android/runmeet-android-unsigned.apk
             dist/server/
           if-no-files-found: error
+
+  version:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [windows, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: runmeet-version
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Refresh the changeset release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-version.sh
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [windows, build]
     runs-on: ubuntu-latest
+    environment: android-release
     timeout-minutes: 20
     permissions:
       contents: write
@@ -101,9 +132,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verify release commit and version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git merge-base --is-ancestor HEAD origin/main
           test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+          test "$(git show HEAD^:VERSION)" != "$(cat VERSION)"
+          python3 scripts/changesets.py check --base HEAD^
+          python3 scripts/changesets.py notes > "$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" --json isDraft > "$RUNNER_TEMP/release.json"; then
+            jq -e .isDraft "$RUNNER_TEMP/release.json"
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64
@@ -112,6 +151,18 @@ jobs:
         with:
           name: android-and-servers
           path: dist
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;35.0.0
+      - name: Sign Android release and check pinned certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash scripts/android-apk.sh sign
       - name: Assemble release assets
         run: |
           make release
@@ -145,8 +196,8 @@ jobs:
             --annotation "org.opencontainers.image.version=$tag" SHA256SUMS runmeet-*
           if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
             gh release create "$tag" -R "$repo" --verify-tag --draft --title "RunMeet $tag" \
-              --generate-notes --notes "Windows x64 ZIP · Android Debug APK · Linux / Windows / macOS 服务端。Docker: ghcr.io/${repo,,}-server:$tag"
+              --notes-file "$RUNNER_TEMP/notes.md"
           fi
           test "$(gh release view "$tag" -R "$repo" --json isDraft -q .isDraft)" = true
           gh release upload "$tag" -R "$repo" --clobber SHA256SUMS runmeet-*
-          gh release edit "$tag" -R "$repo" --draft=false
+          gh release edit "$tag" -R "$repo" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
