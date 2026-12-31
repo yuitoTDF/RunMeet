@@ -44,39 +44,29 @@ CI 使用模拟音频。涉及采集或编解码时，请在真机验证麦克�
 
 ## 发布流程
 
-### 贡献者：写一条更新说明
+### 贡献者：直接更新版本和日志
 
-改动 `clients/`、`server/` 或 `website/` 时，运行 `make changeset`（Python 3.10+），提交生成的 `.changeset/*.md`。纯文档和 CI 改动可跳过。
-
-首行选 `major`（不兼容）、`minor`（新增功能）或 `patch`（修复），空一行后写用户能感知的变化。涉及升级时说明操作。示例：
+需要进入下一版的改动，在同一个功能 PR 中更新 `VERSION` 和 `CHANGELOG.md`。日志顶部先写新的版本章节，版本号必须与 `VERSION` 一致。纯文档和 CI 改动可跳过版本发布。
 
 ```md
-minor
+## 0.3.0
 
-在 Android 上双指放大共享画面，拖动即可查看其他区域。双击恢复全景。
+### 新功能
+
+- 在 Android 上双指放大共享画面，拖动即可查看其他区域。双击恢复全景。
 ```
 
-### 维护者：审核版本并发布
+### 维护者：审核功能 PR 并发布
 
-1. `main` 检查通过后，CI 按最高级别递增一次版本，更新 `VERSION`、`CHANGELOG.md` 并清空已汇总条目。没有条目时不递增。
-2. 从 [Actions](https://github.com/yuitoTDF/RunMeet/actions/workflows/release.yml) 的 `version` 摘要打开版本 PR 链接。仓库限制机器人创建 PR，首次由维护者点击创建。后续合并会自动刷新同一 `release/after-<当前版本>` 分支，请勿手改。
-3. 检查版本和文案，按常规审批后 Squash 合并。管理员在合并后的版本提交运行以下命令。仅管理员能创建 `v*` 标签，标签不可移动或删除。
+1. 功能 PR 合并到 `main` 后，CI 检查 `VERSION` 和 `CHANGELOG.md`。只要版本高于最近标签，当前这次 CI 就直接创建标签并发布。
+2. 发布任务签名 APK，构建 Windows ZIP、六个服务端、Docker 镜像和 GitHub Packages，并从对应日志章节生成 Release 文案。
+3. 同一个版本的后续提交不会重复发布。版本标签不可移动或删除。
 
-```sh
-git switch main
-git pull --ff-only
-make tag-release
-```
-
-4. CD 校验标签和版本提交，签名 APK，运行 `make release` 汇总两个客户端、六个服务端与 `SHA256SUMS`。本版更新日志、下载链接、签名指纹和部署说明组成 Release 正文。
-5. CD 推送 `ghcr.io/yuitotdf/runmeet-server` 双架构镜像和 `ghcr.io/yuitotdf/runmeet` 二进制包，再公开 GitHub Release。官网单独部署。
-6. 下载全部附件执行 `sha256sum -c SHA256SUMS`。网络错误可重跑失败任务；代码问题用新补丁版本修复。回滚时部署上一个已验证标签。
-
-本地可在临时分支运行 `make version` 后用 `python3 scripts/changesets.py notes` 预览正文。Android 的次版本与补丁号各限 0–999，防止 `versionCode` 重复。
+本地可运行 `python3 scripts/release-notes.py notes` 预览 Release 正文。Android 的次版本与补丁号各限 0–999，防止 `versionCode` 重复。
 
 ### Android 签名
 
-`make android` 生成调试包，`make android-release` 生成未签名正式包。仅标签发布任务使用 GitHub Environment `android-release`，部署规则只允许 `v*` 标签。
+`make android` 生成调试包，`make android-release` 生成未签名正式包。仅自动发布任务使用 GitHub Environment `android-release`。
 
 - `ANDROID_KEYSTORE_BASE64`：PKCS#12 密钥库的 Base64，别名 `runmeet`；`ANDROID_KEYSTORE_PASSWORD`：密钥库和私钥共用的密码。
 - `scripts/android-apk.sh` 通过 Build Tools 35.0.0 签名，按 `clients/android/release.sha256` 校验证书。包名、版本或证书不符，或 APK 可调试，发布都会失败。
