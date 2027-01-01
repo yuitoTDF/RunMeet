@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -42,6 +43,9 @@ internal fun HomeDashboard(
     updateProgress: Float? = null,
     updateStage: String = "",
     onCheckUpdate: (() -> Unit)? = null,
+    avatar: ImageBitmap? = null,
+    onPickAvatar: (() -> Unit)? = null,
+    onClearAvatar: (() -> Unit)? = null,
     headerExtra: @Composable () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -76,6 +80,7 @@ internal fun HomeDashboard(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 860.dp
+        val narrow = maxWidth < 430.dp
         val pad = if (compact) 18.dp else 40.dp
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = pad, vertical = 12.dp),
@@ -92,12 +97,28 @@ internal fun HomeDashboard(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (onCheckUpdate != null) {
-                            TextButton(onCheckUpdate, enabled = updateStage.isBlank()) {
+                            if (narrow) IconButton(onCheckUpdate, enabled = updateStage.isBlank()) {
+                                Symbol(Mark.Refresh, Muted, 19.dp)
+                            } else TextButton(onCheckUpdate, enabled = updateStage.isBlank()) {
                                 Symbol(Mark.Refresh, Muted, 16.dp); Spacer(Modifier.width(5.dp))
                                 Text("检查更新", color = Muted)
                             }
                         }
                         headerExtra()
+                        if (onPickAvatar != null) {
+                            var avatarMenu by remember { mutableStateOf(false) }
+                            Box {
+                                Box(Modifier.clip(CircleShape).clickable { avatarMenu = true }) {
+                                    Avatar(nick.ifBlank { "我" }, 38.dp, 0, avatar)
+                                }
+                                DropdownMenu(avatarMenu, { avatarMenu = false }) {
+                                    DropdownMenuItem(text = { Text("更换头像") }, onClick = { avatarMenu = false; onPickAvatar() })
+                                    if (avatar != null && onClearAvatar != null) {
+                                        DropdownMenuItem(text = { Text("移除头像") }, onClick = { avatarMenu = false; onClearAvatar() })
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

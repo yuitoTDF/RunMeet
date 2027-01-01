@@ -7,7 +7,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import okhttp3.*
 
-private val inviteExtract = Regex("runmeet://([^/\\s#]+):([0-9]{1,5})/([A-Za-z0-9_-]{16,128})#([0-9A-Fa-f]{64})")
+private val inviteExtract = Regex("runmeet://([^/\\s#]+):([0-9]{1,5})/([A-Za-z0-9_-]{16,128})#([0-9A-Fa-f]{64})(?![a-zA-Z0-9_/#-])")
 private val hostRegex = Regex("^[A-Za-z0-9.-]+$")
 
 private data class ParsedInvite(val host: String, val port: Int, val token: String, val pin: String)

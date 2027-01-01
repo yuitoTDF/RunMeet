@@ -68,6 +68,21 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
     private val remoteInput = RemoteInputInjector()
     val messages = mutableStateListOf<ChatMessage>()
     val peers = mutableStateMapOf<String, Peer>()
+    internal val ink = MeetingInk({ myId }, ::broadcast)
+    private var avatarData = if (customFactory == null) prefs.get("avatar", "") else ""
+    internal var avatar by mutableStateOf(decodeAvatar(avatarData))
+        private set
+
+    private fun broadcast(msg: JSONObject) = peers.values.forEach { peer -> attempt { peer.send(msg) } }
+
+    internal fun changeAvatar(encoded: String) {
+        val bitmap = decodeAvatar(encoded)
+        require(encoded.isEmpty() || bitmap != null)
+        prefs.put("avatar", encoded)
+        avatarData = encoded
+        avatar = bitmap
+        broadcast(JSONObject().put("avatar", encoded))
+    }
 
     private var socket: WebSocket? = null
     private var config = RTCConfiguration()
@@ -278,17 +293,19 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
     private var previewRunning = false
 
     fun selectMic(device: AudioDevice) = attempt {
+        // Do not commit a device that the native ADM (or mixer recorder) rejected:
+        // callers can safely retry the old device after a hot-plug transition.
+        if (!systemAudioActive) adm?.setRecordingDevice(device)
         selectedMic = device
         prefs.put("mic_id", device.descriptor.orEmpty())
-        adm?.let { runCatching { it.setRecordingDevice(device) } }
         if (systemAudioActive) audioMixer.setMicState(mic, device)
         if (previewRunning && !systemAudioActive) micPreview.start(device)
     }
 
     fun selectSpeaker(device: AudioDevice) = attempt {
+        adm?.setPlayoutDevice(device)
         selectedSpeaker = device
         prefs.put("speaker_id", device.descriptor.orEmpty())
-        adm?.let { runCatching { it.setPlayoutDevice(device) } }
     }
 
     fun testSpeaker() {
@@ -345,6 +362,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
             audio.setEnabled(false)
             audioMixer.setMicState(mic, selectedMic)
         } else {
+            if (next && nativeRecordingPaused) restartNativeRecording()
             audio.setEnabled(mic)
         }
         if (!mic) {
@@ -356,7 +374,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
 
     fun toggleHand() = attempt {
         handRaised = !handRaised
-        update()
+        broadcast(state())
     }
 
     fun hostAction(action: String, target: String = "", value: Boolean = false) {
@@ -427,6 +445,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
             pickCameraCapability(device)?.let { runCatching { camera.setVideoCaptureCapability(it) } }
             camera.start()
         }
+        if (!share.active) ink.reset("self")
         cam = !cam
         video.setEnabled(cam)
         update()
@@ -440,6 +459,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         prefs.putBoolean("share_audio_default", audioMode != SystemAudioMode.OFF)
         preferredShareAudio = audioMode != SystemAudioMode.OFF
         share.start(sourceId, window, label, index)
+        ink.reset("self")
         if (audioMode != SystemAudioMode.OFF) {
             runCatching { startSystemAudio(audioMode, if (window) sourceId else null) }
                 .onFailure { status = "屏幕已共享，但设备音频启动失败：${it.message ?: "请检查系统音频设置"}" }
@@ -454,7 +474,19 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         incomingControlRequest = null
         stopSystemAudio()
         share.stop()
+        ink.reset("self")
         update()
+    }
+
+    private var nativeRecordingPaused = false
+
+    private fun restartNativeRecording() {
+        if (!factoryInitialized || customFactory != null || !mic) return
+        adm?.let { module ->
+            module.initRecording()
+            module.startRecording()
+            nativeRecordingPaused = false
+        }
     }
 
     fun startSystemAudio(mode: SystemAudioMode, windowId: Long? = if (share.sourceIsWindow) share.sourceId else null) = attempt {
@@ -463,8 +495,23 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
             return@attempt
         }
         micPreview.stop()
-        audioMixer.systemVolume = systemAudioVolume
-        audioMixer.start(mode, windowId, mic, selectedMic)
+        // Disable the native source before stopping its device thread. Replacing a live ADM
+        // sender while the custom source is pushing can trip WebRTC's audio race checker.
+        audio.setEnabled(false)
+        adm?.let { runCatching { it.stopRecording() } }
+        nativeRecordingPaused = true
+        try {
+            audioMixer.systemVolume = systemAudioVolume
+            audioMixer.start(mode, windowId, mic, selectedMic)
+        } catch (failure: Throwable) {
+            // start() may have opened WASAPI before failing. Always tear it down and
+            // restore the native ADM so a failed switch does not strand the microphone.
+            runCatching { audioMixer.stop() }
+            audio.setEnabled(mic)
+            runCatching { restartNativeRecording() }
+                .onFailure { status = "麦克风恢复失败：${it.message ?: "请重新打开麦克风"}" }
+            throw failure
+        }
         systemAudioMode = mode
         systemAudioActive = true
         usingProcessLoopback = audioMixer.usingProcessLoopback
@@ -475,6 +522,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
 
     fun stopSystemAudio() {
         if (!systemAudioActive && systemAudioMode == SystemAudioMode.OFF) return
+        val shouldRestartNativeRecording = systemAudioActive && customFactory == null && mic && peers.isNotEmpty()
         if (mixerInitialized) audioMixer.stop()
         systemAudioActive = false
         systemAudioMode = SystemAudioMode.OFF
@@ -482,7 +530,14 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         usingProcessLoopback = false
         if (factoryInitialized) {
             audio.setEnabled(mic)
+            // Detach/replace first, then restart the native ADM. Starting it before
+            // replaceTrack can overlap the mixer drain and trigger WebRTC's audio
+            // race checker; replaceTrack alone does not restart ADM on Windows.
             replaceAudioTrackOnPeers()
+            if (shouldRestartNativeRecording) {
+                runCatching { restartNativeRecording() }
+                    .onFailure { status = "麦克风恢复失败：${it.message ?: "请重新打开麦克风"}" }
+            }
         }
         update()
     }
@@ -549,7 +604,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         controlRole = RemoteControlRole.NONE
         socket?.cancel(); socket = null
         peers.values.forEach { it.close() }
-        peers.clear(); messages.clear()
+        peers.clear(); messages.clear(); ink.clearLocal()
         stopSystemAudio()
         micPreview.stop()
         setKeepAwake(false)
@@ -668,6 +723,7 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
                                 controllingPeerId = null
                                 controlRole = RemoteControlRole.NONE
                             }
+                            ink.reset(id)
                             peers.remove(id)?.close(); update()
                         }
                         else -> peers[msg.optString("from")]?.signal(msg.getJSONObject("data"))
@@ -709,6 +765,8 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         private var prevPacketsLost = 0L
         private var prevPacketsRecv = 0L
 
+        var avatar by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+            private set
         var visible by mutableStateOf<VideoTrack?>(null)
         var microphone by mutableStateOf(false)
         var cameraOn by mutableStateOf(false)
@@ -917,7 +975,13 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
             relay(JSONObject().put("candidate", JSONObject().put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex).put("candidate", c.sdp)))
         }
 
-        override fun onStateChange() = dispatch { if (dc.state == RTCDataChannelState.OPEN) update() }
+        override fun onStateChange() = dispatch {
+            if (dc.state == RTCDataChannelState.OPEN) {
+                send(state())
+                if (avatarData.isNotEmpty()) send(JSONObject().put("avatar", avatarData))
+                tune()
+            }
+        }
         override fun onBufferedAmountChange(n: Long) {}
 
         override fun onMessage(b: RTCDataChannelBuffer) {
@@ -925,11 +989,14 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
             val bytes = ByteArray(b.data.remaining()); b.data.get(bytes)
             dispatch {
                 val msg = JSONObject(String(bytes, Charsets.UTF_8))
+                if (msg.has("avatar")) avatar = decodeAvatar(msg.optString("avatar"))
+                ink.receive(msg)
                 msg.optJSONArray("media")?.let {
                     microphone = it.optBoolean(0)
                     cameraOn = it.optBoolean(1)
                     val index = if (it.optBoolean(2)) 2 else if (it.optBoolean(1)) 1 else -1
                     if (visibleIndex != index) {
+                        ink.reset(id)
                         visible = pc.transceivers.getOrNull(index)?.receiver?.track as? VideoTrack
                         visibleIndex = if (visible == null) -1 else index
                     }
@@ -937,7 +1004,6 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
                     sharingAudio = msg.optBoolean("systemAudio")
                     canCrop = sharing && msg.optBoolean("canCrop")
                     canControl = sharing && msg.optBoolean("canControl")
-                    handRaised = msg.optBoolean("hand")
                     recording = msg.optBoolean("recording")
                     if (!sharing && controllingPeerId == id) {
                         controllingPeerId = null
@@ -945,6 +1011,9 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
                     }
                     if (!microphone && !sharingAudio) speaking = false
                 }
+                // Hand state is a standalone boolean field. Do not drop it when an
+                // older/newer peer omits the media array in a signaling update.
+                if (msg.has("hand")) handRaised = msg.optBoolean("hand")
                 if (msg.has("text")) messages.add(ChatMessage(name, msg.optString("text")))
                 if (msg.has("roi") && share.active) output.select(msg.optJSONArray("roi"))
                 if (msg.has("ctrl")) {

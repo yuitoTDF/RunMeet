@@ -32,18 +32,16 @@ $("#record").onclick = async () => {
       const x = (i % cols) * w,
         y = Math.floor(i / cols) * h,
         v = el.querySelector("video");
-      for (const src of [v, el.querySelector("canvas")]) {
-        const a = src.videoWidth || src.width,
-          b = src.videoHeight || src.height;
-        if (!a || !b) continue;
-        const s = Math.min(w / a, h / b);
-        ctx.drawImage(
-          src,
-          x + (w - a * s) / 2,
-          y + (h - b * s) / 2,
-          a * s,
-          b * s,
-        );
+      if (!el.classList.contains("compact") && v.readyState >= 2 && v.videoWidth) {
+        const s = Math.min(w / v.videoWidth, h / v.videoHeight);
+        const width = v.videoWidth * s, height = v.videoHeight * s;
+        const left = x + (w - width) / 2, top = y + (h - height) / 2;
+        ctx.drawImage(v, left, top, width, height);
+        // Incoming Windows frames may contain just a region of the full canvas.
+        const crop = el.videoRegion;
+        ctx.drawImage(el.querySelector("canvas"),
+          crop.x * 1280, crop.y * 720, 1280 / crop.s, 720 / crop.s,
+          left, top, width, height);
       }
       ctx.font = "18px sans-serif";
       ctx.fillStyle = "white";

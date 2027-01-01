@@ -8,6 +8,9 @@ let socket,
   me,
   scanning,
   draw = false,
+  hand = false,
+  chimeAudio,
+  avatar = localStorage.avatar || "",
   recorder,
   audioMix,
   stopping = false;
@@ -36,6 +39,88 @@ if (saved.length) {
 }
 function notice(t) {
   $("#status").textContent = t;
+}
+const jpegPrefix = "data:image/jpeg;base64,";
+function showAvatar(el, data) {
+  const box = el.querySelector(".avatar");
+  const initial = box.dataset.initial;
+  box.textContent = initial;
+  if (!data) return;
+  const img = new Image();
+  img.alt = "";
+  img.hidden = true;
+  img.onload = () => {
+    if (img.naturalWidth > 128 || img.naturalHeight > 128) return;
+    if (img.parentNode === box) {
+      box.replaceChildren(img);
+      img.hidden = false;
+    }
+  };
+  box.append(img);
+  img.src = jpegPrefix + data;
+}
+function updateAvatar(data) {
+  avatar = data;
+  const preview = $("#avatarPreview");
+  preview.hidden = $("#clearAvatar").hidden = !data;
+  if (data) {
+    localStorage.avatar = data;
+    preview.src = jpegPrefix + data;
+  } else {
+    localStorage.removeItem("avatar");
+    preview.removeAttribute("src");
+  }
+  if (me) {
+    showAvatar(me, data);
+    broadcast({ avatar });
+  }
+}
+function validAvatar(data) {
+  return typeof data === "string" && data.length <= 12000 &&
+    (!data || /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(data));
+}
+updateAvatar(validAvatar(avatar) ? avatar : "");
+$("#chooseAvatar").onclick = () => $("#avatar").click();
+$("#clearAvatar").onclick = () => updateAvatar("");
+$("#avatar").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = "";
+  let img;
+  $("#chooseAvatar").disabled = $("#clearAvatar").disabled = true;
+  try {
+    img = await createImageBitmap(file);
+    const c = document.createElement("canvas"), ctx = c.getContext("2d");
+    const side = Math.min(img.width, img.height);
+    for (const size of [128, 96, 64]) {
+      c.width = c.height = size;
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2,
+        side, side, 0, 0, size, size);
+      const data = c.toDataURL("image/jpeg", 0.78).slice(jpegPrefix.length);
+      if (data && validAvatar(data)) return updateAvatar(data);
+    }
+    throw Error();
+  } catch {
+    (me ? log : notice)("头像读取失败，请选择其他图片");
+  } finally {
+    img?.close();
+    $("#chooseAvatar").disabled = $("#clearAvatar").disabled = false;
+  }
+};
+function chime(joining) {
+  if (chimeAudio?.state !== "running") return;
+  const ctx = chimeAudio, start = ctx.currentTime;
+  const tone = ctx.createOscillator(), gain = ctx.createGain();
+  tone.frequency.setValueAtTime(joining ? 550 : 825, start);
+  tone.frequency.exponentialRampToValueAtTime(joining ? 825 : 550, start + 0.16);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(0.07, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+  tone.connect(gain).connect(ctx.destination);
+  tone.start(start);
+  tone.stop(start + 0.3);
 }
 function stopScan() {
   scanning?.getTracks().forEach((t) => t.stop());
@@ -129,7 +214,12 @@ $("#join").onclick = () => {
   $("#join").disabled = true;
   notice("正在验证邀请…");
   if(!refreshInvite()) {$("#join").disabled=false;return notice("无效邀请")}
- const url=new URL($("#launch").getAttribute("href"));
+  // Unlock notification audio in the join gesture, not a later socket callback.
+  try {
+    chimeAudio ??= new AudioContext();
+    chimeAudio.resume().catch(() => {});
+  } catch { /* Audio is optional. */ }
+  const url = new URL($("#launch").getAttribute("href"));
  socket=new WebSocket('wss://'+url.host+'/join');
  socket.onopen=()=>socket.send(JSON.stringify({name,token:url.pathname.slice(1)}));
   let error = "";
@@ -153,7 +243,9 @@ $("#join").onclick = () => {
       $("#connect").hidden = true;
       $("#meeting").hidden = false;
       $("#meetingTitle").textContent = m.title;
+      $(".stage aside").prepend($(".avatar-picker"));
       me = tile(myID, name + " · 我", local, true);
+      showAvatar(me, avatar);
       count();
       localStorage.nick = name;
       localStorage.rooms = JSON.stringify(
@@ -164,12 +256,17 @@ $("#join").onclick = () => {
       );
       return;
     }
-    if (["new", "existing"].includes(m.kind))
+    if (["new", "existing"].includes(m.kind)) {
+      if (m.kind === "new") chime(true);
       return connect(m, m.kind === "existing");
+    }
     if (m.kind === "left") {
       const p = peers.get(m.id);
-      p?.pc.close();
-      p?.el.remove();
+      if (!p) return;
+      chime(false);
+      p.pc.close();
+      p.el.dispose();
+      p.el.remove();
       peers.delete(m.id);
       count();
       return;
@@ -183,6 +280,8 @@ $("#join").onclick = () => {
 };
 function count() {
   $("#participants").textContent = peers.size + 1 + " 人";
+  const raised = [hand ? "我" : "", ...[...peers.values()].filter((p) => p.hand).map((p) => p.name)].filter(Boolean);
+  $("#hands").textContent = raised.length ? ` · ✋ ${raised.length} 人：${raised.join("、")}` : "";
 }
 function log(text) {
   const d = document.createElement("div");
@@ -194,62 +293,120 @@ function log(text) {
 }
 function tile(id, name, stream, self) {
   const el = document.createElement("div");
-  el.className = "self";
-  el.innerHTML =
-    '<video autoplay playsinline></video><canvas width="1280" height="720"></canvas><span></span><div class="zoom-bar"><button type="button" data-z="-">−</button><button type="button" data-z="0">100%</button><button type="button" data-z="+">+</button></div>';
+  el.className = "self compact";
+  el.dataset.id = id;
+  el.innerHTML = `
+    <div class="frame">
+      <video autoplay playsinline></video>
+      <canvas width="1280" height="720"></canvas>
+    </div>
+    <div class="avatar" aria-hidden="true"></div>
+    <span></span>
+    <b class="hand-badge" role="status" hidden>✋ 举手</b>
+    <div class="zoom-bar">
+      <button type="button" data-z="-">−</button>
+      <button type="button" data-z="0">100%</button>
+      <button type="button" data-z="+">+</button>
+    </div>`;
   $("#tiles").append(el);
+  const box = el.querySelector(".avatar");
+  box.dataset.initial = box.textContent = Array.from(name)[0];
+  const frame = el.querySelector(".frame");
   el.querySelector("span").textContent = name;
   const v = el.querySelector("video");
   v.muted = self;
   v.srcObject = stream;
   const c = el.querySelector("canvas");
   const zReset = el.querySelector('[data-z="0"]');
-  const zoom = { s: 1, x: 0, y: 0, timer: null };
-  function syncRoi() {
-    const p = peers.get(id);
-    if (!p?.canCrop || p.dc?.readyState !== "open") return;
-    clearTimeout(zoom.timer);
-    zoom.timer = setTimeout(() => {
-      if (zoom.s <= 1.01) {
-        p.dc.send(JSON.stringify({ roi: null }));
-        return;
-      }
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) return;
-      const side = 1 / zoom.s;
-      const left = Math.max(0, Math.min(1 - side, -zoom.x / (r.width * zoom.s)));
-      const top = Math.max(0, Math.min(1 - side, -zoom.y / (r.height * zoom.s)));
-      p.dc.send(JSON.stringify({ roi: [left, top, side, side] }));
-    }, 180);
+  // Both viewports use normalized coordinates in the original, uncropped video.
+  const full = { x: 0, y: 0, s: 1 };
+  let zoom = full, source = 0, pending, debounce, fallback, frameCallback;
+  el.videoRegion = full;
+  function fit() {
+    if (!source || !v.videoWidth || !v.videoHeight) return;
+    const scale = Math.min(el.clientWidth / v.videoWidth, el.clientHeight / v.videoHeight);
+    frame.style.width = v.videoWidth * scale + "px";
+    frame.style.height = v.videoHeight * scale + "px";
   }
-  function applyZoom(s, fx = 0.5, fy = 0.5) {
-    const next = Math.max(1, Math.min(6, s));
-    const r = el.getBoundingClientRect();
-    if (next <= 1.01) {
-      zoom.s = 1;
-      zoom.x = 0;
-      zoom.y = 0;
-    } else if (r.width && r.height) {
-      const ratio = next / zoom.s;
-      zoom.x = fx * r.width - (fx * r.width - zoom.x) * ratio;
-      zoom.y = fy * r.height - (fy * r.height - zoom.y) * ratio;
-      zoom.s = next;
-      clampPan(r);
-    } else {
-      zoom.s = next;
-    }
-    const tf = zoom.s === 1 ? "" : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
-    v.style.transformOrigin = "0 0";
-    v.style.transform = tf;
+  const observer = new ResizeObserver(fit);
+  observer.observe(el);
+  function transform(region) {
+    if (region === zoom) return "";
+    const dx = (region.x - zoom.x) * zoom.s * 100;
+    const dy = (region.y - zoom.y) * zoom.s * 100;
+    return `translate(${dx}%, ${dy}%) scale(${zoom.s / region.s})`;
+  }
+  function paint() {
+    v.style.transform = transform(el.videoRegion);
+    c.style.transform = transform(full);
     el.classList.toggle("zoomed", zoom.s > 1);
     zReset.textContent = Math.round(zoom.s * 100) + "%";
     syncRoi();
   }
-  function clampPan(r) {
-    const minX = r.width * (1 - zoom.s);
-    const minY = r.height * (1 - zoom.s);
-    zoom.x = Math.max(minX, Math.min(0, zoom.x));
-    zoom.y = Math.max(minY, Math.min(0, zoom.y));
+  function cancelRoi() {
+    clearTimeout(debounce);
+    clearTimeout(fallback);
+    if (frameCallback != null) v.cancelVideoFrameCallback(frameCallback);
+    frameCallback = pending = null;
+  }
+  function acceptRoi() {
+    if (!pending) return;
+    el.videoRegion = pending;
+    cancelRoi();
+    paint();
+  }
+  v.onresize = () => {
+    fit();
+    if (v.videoWidth) acceptRoi();
+  };
+  function syncRoi() {
+    clearTimeout(debounce);
+    const p = peers.get(id);
+    if (source !== 2 || !p?.canCrop || pending || zoom === el.videoRegion) return;
+    // Serialize requests: resize carries no ID. Restore a full frame between
+    // crops so pans with unchanged scale also get a decoder size transition.
+    const next = el.videoRegion === full ? zoom : full;
+    debounce = setTimeout(() => {
+      if (p.dc.readyState !== "open" || !p.canCrop) return;
+      const side = 1 / next.s;
+      p.dc.send(JSON.stringify({ roi: next === full ? null : [next.x, next.y, side, side] }));
+      pending = next;
+      // An adaptive encoder can keep the same dimensions. In that case wait
+      // for a fresh frame after allowing for the decoder to catch up.
+      fallback = setTimeout(() => {
+        if (v.requestVideoFrameCallback) frameCallback = v.requestVideoFrameCallback(acceptRoi);
+        else acceptRoi();
+      }, 700);
+    }, next === full ? 0 : 180);
+  }
+  el.setSource = (index) => {
+    if (source === index) return;
+    cancelRoi();
+    source = index;
+    el.classList.toggle("compact", !source);
+    el.classList.toggle("present", source === 2);
+    zoom = el.videoRegion = full;
+    last = panStart = null;
+    pinchDist = 0;
+    clearCanvas(c);
+    fit();
+    paint();
+  };
+  el.dispose = () => {
+    cancelRoi();
+    observer.disconnect();
+    v.srcObject = null;
+  };
+  function setView(s, x, y) {
+    const clamp = (n) => Math.max(0, Math.min(1 - 1 / s, n));
+    zoom = s <= 1.01 ? full : { s, x: clamp(x), y: clamp(y) };
+    paint();
+  }
+  function applyZoom(s, fx = 0.5, fy = 0.5) {
+    if (!source || !v.videoWidth) return;
+    const next = Math.max(1, Math.min(6, s));
+    const delta = 1 / zoom.s - 1 / next;
+    setView(next, zoom.x + fx * delta, zoom.y + fy * delta);
   }
   el.querySelector(".zoom-bar").onclick = (e) => {
     const z = e.target.dataset?.z;
@@ -260,7 +417,7 @@ function tile(id, name, stream, self) {
     else if (z === "-") applyZoom(zoom.s / 1.35);
   };
   el.addEventListener("wheel", (e) => {
-    if (draw) return;
+    if (!source || draw) return;
     if (e.deltaY > 0 && zoom.s <= 1) return;
     e.preventDefault();
     const r = el.getBoundingClientRect();
@@ -285,17 +442,17 @@ function tile(id, name, stream, self) {
   el.addEventListener("pointermove", (e) => {
     if (!panStart || e.pointerId !== panStart.id) return;
     const r = el.getBoundingClientRect();
-    zoom.x = panStart.ox + (e.clientX - panStart.x);
-    zoom.y = panStart.oy + (e.clientY - panStart.y);
-    clampPan(r);
-    v.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
-    syncRoi();
+    if (!r.width || !r.height) return;
+    setView(zoom.s,
+      panStart.ox - (e.clientX - panStart.x) / (zoom.s * r.width),
+      panStart.oy - (e.clientY - panStart.y) / (zoom.s * r.height));
   });
   const endPan = () => { panStart = null; };
   el.addEventListener("pointerup", endPan);
   el.addEventListener("pointercancel", endPan);
   el.addEventListener("touchstart", (e) => {
-    if (e.touches.length === 2) {
+    if (source && e.touches.length === 2) {
+      panStart = null;
       pinchDist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY,
@@ -320,11 +477,12 @@ function tile(id, name, stream, self) {
   el.addEventListener("touchend", () => { pinchDist = 0; });
   let last;
   c.onpointerdown = (e) => {
+    if (!draw || !source || !e.isPrimary) return;
     c.setPointerCapture(e.pointerId);
     last = point(e, c);
   };
   c.onpointermove = (e) => {
-    if (!last || !draw) return;
+    if (!last || !draw || !e.isPrimary) return;
     const next = point(e, c),
       msg = { line: [...last, ...next], id };
     stroke(el, msg.line);
@@ -335,15 +493,15 @@ function tile(id, name, stream, self) {
   return el;
 }
 function point(e, c) {
-  const r = c.getBoundingClientRect(),
-    s = Math.min(r.width / 1280, r.height / 720);
+  const r = c.getBoundingClientRect();
+  const unit = (n) => Math.max(0, Math.min(1, n));
   return [
-    (e.clientX - r.left - r.width / 2) / s + 640,
-    (e.clientY - r.top - r.height / 2) / s + 360,
+    unit((e.clientX - r.left) / r.width) * c.width,
+    unit((e.clientY - r.top) / r.height) * c.height,
   ];
 }
 function stroke(el, l) {
-  if (!el) return;
+  if (!el || !Array.isArray(l) || l.length !== 4 || !l.every(Number.isFinite)) return;
   const x = el.querySelector("canvas").getContext("2d");
   x.strokeStyle = "#ffcd48";
   x.lineWidth = 5;
@@ -353,10 +511,11 @@ function stroke(el, l) {
   x.lineTo(l[2], l[3]);
   x.stroke();
 }
+function clearCanvas(c) {
+  c.getContext("2d").clearRect(0, 0, c.width, c.height);
+}
 function clearInk() {
-  document
-    .querySelectorAll(".tiles canvas")
-    .forEach((c) => c.getContext("2d").clearRect(0, 0, 1280, 720));
+  document.querySelectorAll(".tiles canvas").forEach(clearCanvas);
 }
 $("#clear").onclick = () => {
   clearInk();
@@ -368,8 +527,19 @@ $("#annotate").onclick = () => {
   $("#annotate").classList.toggle("on", draw);
 };
 function state() {
-  return { media: tracks.map(Boolean), recording: !!recorder };
+  return { media: tracks.map(Boolean), recording: !!recorder, hand };
 }
+function setHand(raised) {
+  hand = raised;
+  const b = $("#hand");
+  b.classList.toggle("on", hand);
+  b.setAttribute("aria-pressed", String(hand));
+  b.textContent = hand ? "放下手" : "举手";
+  me.querySelector(".hand-badge").hidden = !hand;
+  count();
+  broadcast(state());
+}
+$("#hand").onclick = () => setHand(!hand);
 function connect({ id, name }, caller) {
   const pc = new RTCPeerConnection({
       iceServers: ice,
@@ -399,7 +569,8 @@ function connect({ id, name }, caller) {
     for (const t of stream.getVideoTracks())
       if (t !== visible || !(cam || screen)) stream.removeTrack(t);
     if ((cam || screen) && visible) stream.addTrack(visible);
-    el.classList.toggle("present", !!screen);
+    el.setSource(screen ? 2 : cam ? 1 : 0);
+    el.querySelector(".hand-badge").hidden = !p.hand;
     el.querySelector("span").textContent =
       name + (!mic ? " · 静音" : "") + (p.recording ? " · 录制中" : "");
   }
@@ -448,6 +619,7 @@ function connect({ id, name }, caller) {
   };
   dc.onopen = () => {
     dc.send(JSON.stringify(state()));
+    dc.send(JSON.stringify({ avatar }));
     log(name + " 已连接");
   };
   dc.onmessage = (e) => receive(p, e.data, render);
@@ -482,11 +654,18 @@ function receive(p, data, render) {
   }
   const m = JSON.parse(data);
   if (m.text) log(p.name + "：" + m.text);
-  else if (m.media) {
+  else if (validAvatar(m.avatar)) showAvatar(p.el, m.avatar);
+  else if (Array.isArray(m.media)) {
     p.media = m.media;
     p.recording = m.recording;
-    p.canCrop = !!m.canCrop;
+    if (typeof m.hand === "boolean") p.hand = m.hand;
+    p.canCrop = !!m.media[2] && !!m.canCrop;
     render();
+    count();
+  } else if (typeof m.hand === "boolean") {
+    p.hand = m.hand;
+    render();
+    count();
   } else if (m.line) stroke(m.id === myID ? me : peers.get(m.id)?.el, m.line);
   else if (m.clear) clearInk();
   else if (m.size > 0 && m.size <= 32 * 1024 * 1024)
@@ -541,7 +720,7 @@ async function setTrack(i, t) {
   local.getTracks().forEach((x) => local.removeTrack(x));
   for (const x of [tracks[0], tracks[2] || tracks[1]]) if (x) local.addTrack(x);
   if (!i && t) mixAudio(t);
-  me.classList.toggle("present", !!tracks[2]);
+  me.setSource(tracks[2] ? 2 : tracks[1] ? 1 : 0);
   const b = $(["#mic", "#cam", "#screen"][i]);
   b.classList.toggle("on", !!t);
   b.textContent = (
@@ -589,8 +768,14 @@ async function setTrack(i, t) {
 function leave(msg) {
   if (stopping) return;
   stopping = true;
+  if (hand) setHand(false);
+  chimeAudio?.close();
   socket.close();
-  for (const p of peers.values()) p.pc.close();
+  me.dispose();
+  for (const p of peers.values()) {
+    p.el.dispose();
+    p.pc.close();
+  }
   tracks.forEach((t) => t?.stop());
   if (recorder && recorder.state !== "inactive") {
     recorder.addEventListener("stop", () =>

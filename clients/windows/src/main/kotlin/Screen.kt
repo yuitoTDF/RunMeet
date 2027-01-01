@@ -15,6 +15,7 @@ enum class Quality(val label: String, val fps: Int, val bps: Int) {
 class Screen(private val factory: PeerConnectionFactory) {
     private val source = VideoDesktopSource()
     private val raw = factory.createVideoTrack("desktop", source)
+    internal val previewTrack get() = raw
     private val viewers = ConcurrentHashMap<String, Output>()
     var active by mutableStateOf(false)
         private set
@@ -38,13 +39,17 @@ class Screen(private val factory: PeerConnectionFactory) {
         return try { picker.desktopSources } finally { picker.dispose() }
     }
 
+    @Synchronized
     fun quality(q: Quality) {
         profile = q
         prefs.put("share_quality", q.name)
         source.setFrameRate(q.fps)
     }
 
+    @Synchronized
     fun start(id: Long, window: Boolean, label: String = "", index: Int = 0) {
+        // Never reconfigure the native capturer while the previous source is running.
+        if (active) stop()
         source.setSourceId(id, window)
         source.setMaxFrameSize(3840, 2160)
         source.setFrameRate(profile.fps)
@@ -56,24 +61,41 @@ class Screen(private val factory: PeerConnectionFactory) {
             sourceIndex = index
             sourceLabel = label
             active = true
-        } catch (e: Exception) {
-            raw.removeSink(sink)
+        } catch (e: Throwable) {
+            // JNI can throw Error, not just Exception, after registering the sink.
+            runCatching { detach() }.onFailure { e.addSuppressed(it) }
             throw e
         }
     }
 
+    @Synchronized
     fun stop() {
         if (!active) return
-        source.stop(); raw.removeSink(sink)
+        detach()
+    }
+
+    private fun detach() {
+        // Remove the sink even if stopping fails. Removal drains callbacks before
+        // we reset the frame cache; the capture thread must not take Screen's lock.
+        try { source.stop() } finally {
+            raw.removeSink(sink)
+            resetCapture()
+        }
+    }
+
+    private fun resetCapture() {
         previous = emptyList()
+        size = 0L
         sourceId = 0L
         sourceIsWindow = false
+        sourceIndex = 0
         sourceLabel = ""
         active = false
         viewers.values.forEach { it.select(null) }
     }
 
-    fun add(id: String) = Output(factory, id).also { viewers[id] = it }
+    // Only remove() may dispose a viewer, after its sender has detached the track.
+    fun add(id: String) = viewers.computeIfAbsent(id) { Output(factory, it) }
     fun remove(id: String) { viewers.remove(id)?.close() }
 
     // Compare all three planes once per capture, regardless of the viewer count.

@@ -71,7 +71,7 @@ import kotlin.math.*
 }
 
 @Composable private fun Preview(nick: String, mic: Boolean, cam: Boolean, toggleMic: () -> Unit,
-    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, video: @Composable () -> Unit) {
+    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, avatar: ImageBitmap?, video: @Composable () -> Unit) {
     val devices: @Composable () -> Unit = {
         DeviceToggle(mic, if (mic) "静音" else "打开麦克风", if (mic) Mark.Mic else Mark.MutedMic, inline, toggleMic)
         DeviceToggle(cam, if (cam) "关闭摄像头" else "打开摄像头", if (cam) Mark.Camera else Mark.NoCamera, inline, toggleCam)
@@ -85,7 +85,7 @@ import kotlin.math.*
                 drawCircle(Color.White.copy(.13f), size.minDimension / 2 - 8.dp.toPx())
                 drawCircle(Color.White.copy(.24f), size.minDimension / 2, style = Stroke(1.dp.toPx()))
             }
-            Avatar(nick, diameter)
+            Avatar(nick, diameter, 0, avatar)
         }
         Row(Modifier.align(Alignment.TopStart).padding(14.dp).background(Color(0x880F1022), CircleShape)
             .padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -112,7 +112,7 @@ import kotlin.math.*
 @Composable internal fun Lobby(nick: String, setNick: (String) -> Unit, invite: String, setInvite: (String) -> Unit,
     qrLabel: String, qr: () -> Unit, mic: Boolean, cam: Boolean, toggleMic: () -> Unit, toggleCam: () -> Unit,
     status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit,
-    headerExtra: @Composable () -> Unit = {}, video: @Composable () -> Unit) {
+    headerExtra: @Composable () -> Unit = {}, avatar: ImageBitmap? = null, video: @Composable () -> Unit) {
     var help by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 800.dp
@@ -131,7 +131,7 @@ import kotlin.math.*
                 }
             }
             Spacer(Modifier.weight(1f))
-            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, video) }
+            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, avatar, video) }
             val form: @Composable () -> Unit = {
                 JoinForm(nick, setNick, invite, setInvite, qrLabel, qr, status, connecting, cancel, join, compact)
             }

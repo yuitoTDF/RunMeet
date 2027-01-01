@@ -119,6 +119,7 @@ class NativeMeeting {
                 b.join(invite.substring(invite.indexOf("runmeet://")), "Bob：设计");
                 new Timer(100, new ActionListener() {
                     boolean sentLeave;
+                    boolean testedHand;
                     final ShareCheck share = new ShareCheck();
 
                     @Override public void actionPerformed(ActionEvent e) {
@@ -140,6 +141,15 @@ class NativeMeeting {
                                 done.complete(null);
                             }
                         } else if (!a.getPeers().isEmpty() && !b.getPeers().isEmpty()) {
+                            if (!testedHand) {
+                                a.toggleHand();
+                                Meeting.Peer peer = b.getPeers().values().iterator().next();
+                                if (!peer.getHandRaised()) return;
+                                a.toggleHand();
+                                if (peer.getHandRaised()) return;
+                                testedHand = true;
+                                System.out.println("Native raised-hand sync OK");
+                            }
                             if (a.getMessages().contains(new ChatMessage("Bob：设计", "pong")) &&
                                     b.getMessages().contains(new ChatMessage("Alice", "ping"))) {
                                 if (!b.getPeers().values().iterator().next().getMicrophone()) return;

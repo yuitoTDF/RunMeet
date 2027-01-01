@@ -159,8 +159,9 @@ h1 {
   min-height: 62vh;
   border-radius: 26px;
   padding: 16px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   gap: 12px;
 }
 .self {
@@ -168,18 +169,93 @@ h1 {
   border-radius: 18px;
   overflow: hidden;
   position: relative;
-  min-height: 180px;
+  flex: 1 1 320px;
+  min-width: 0;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  order: 1;
+  touch-action: none;
 }
-.self video {
+.avatar-picker,
+#chooseAvatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+#avatarPreview {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.self.compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  min-height: 0;
+  height: 50px;
+  max-width: min(100%, 240px);
+  flex: 0 1 auto;
+  aspect-ratio: auto;
+  order: 0;
+  touch-action: auto;
+}
+.avatar {
+  display: none;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #dce1ff;
+  color: #19295e;
+  overflow: hidden;
+  place-items: center;
+  font-weight: 700;
+}
+.avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.compact .avatar {
+  display: grid;
+}
+.self.compact span {
+  position: static;
+  padding: 0;
+  background: none;
+  font-size: 14px;
+}
+.hand-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 8px;
+  background: #ffdf88;
+  color: #492f00;
+  border-radius: 18px;
+  font-size: 14px;
+  pointer-events: none;
+}
+.compact .hand-badge {
+  position: static;
+  flex: none;
+}
+.compact .zoom-bar,
+.compact .frame {
+  display: none;
 }
 .self span {
   position: absolute;
   bottom: 10px;
   left: 12px;
   color: #fff;
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 .stage aside {
   background: #fff;
@@ -268,6 +344,11 @@ h1 {
   border-color: #5749da;
   background: #fff;
 }
+.stage .avatar-picker {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.avatar-picker button,
 .connect button,
 .connect label {
   display: inline-flex;
@@ -319,13 +400,20 @@ button:hover,
   background: #f2f3fa;
   color: #454a63;
 }
-.self video,
-.self canvas {
+.frame {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  overflow: hidden;
+}
+.frame video,
+.frame canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
+  transform-origin: 0 0;
 }
 .self canvas {
   touch-action: none;
@@ -341,13 +429,9 @@ button:hover,
   border-radius: 20px;
   padding: 6px 12px;
 }
-.tiles {
-  grid-auto-rows: minmax(200px, 1fr);
-}
 .self.present {
-  grid-column: 1/-1;
+  flex-basis: 100%;
   min-height: 50vh;
-  order: -1;
 }
 .messages {
   overflow: auto;
@@ -382,9 +466,6 @@ button:hover,
   }
   h1 {
     font-size: 26px;
-  }
-  .tiles {
-    grid-template-columns: 1fr;
   }
   .controls {
     position: sticky;

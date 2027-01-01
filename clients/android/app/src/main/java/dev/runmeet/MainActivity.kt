@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -19,7 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.*
@@ -31,6 +35,27 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("rooms", MODE_PRIVATE) }
     private var invite by mutableStateOf("")
     private var nick by mutableStateOf("")
+    private var avatar by mutableStateOf<ImageBitmap?>(null)
+    private var avatarData = ""
+    private var avatarJob: Job? = null
+    private val pickAvatar = registerForActivityResult(GetContent()) { uri ->
+        if (uri != null) {
+            avatarJob?.cancel()
+            avatarJob = lifecycleScope.launch {
+                val data = withContext(Dispatchers.IO) { runCatching { readAvatar(contentResolver, uri) }.getOrNull() }
+                if (data != null) updateAvatar(data) else status = "头像读取失败，请选择其他图片"
+            }
+        }
+    }
+
+    private fun updateAvatar(data: String) {
+        avatarData = data
+        avatar = decodeAvatar(data)
+        prefs.edit().putString("avatar", data).apply()
+        broadcast(avatarMessage())
+    }
+
+    private fun avatarMessage() = JSONObject().put("avatar", avatarData)
     private var status by mutableStateOf("")
     private var titleText by mutableStateOf("")
     private var connecting by mutableStateOf(false)
@@ -40,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var updateInfo by mutableStateOf<UpdateInfo?>(null)
 
     private var myId by mutableStateOf("")
+    private val ink = MeetingInk({ myId }, { broadcast(it) })
     private var policy by mutableStateOf(RoomPolicy())
     private val isHost: Boolean get() = myId.isNotEmpty() && policy.hostId == myId
     private var handRaised by mutableStateOf(false)
@@ -109,6 +135,9 @@ class MainActivity : ComponentActivity() {
         val deepLink = intent.dataString
         invite = deepLink ?: prefs.getString("invite", "").orEmpty()
         nick = prefs.getString("name", "").orEmpty()
+        val savedAvatar = prefs.getString("avatar", "").orEmpty()
+        avatar = decodeAvatar(savedAvatar)
+        if (avatar != null) avatarData = savedAvatar
         showJoinLobby = !deepLink.isNullOrBlank()
         servers = SuiteCodec.decodeServers(prefs.getString("saved_servers", "").orEmpty())
         history = SuiteCodec.decodeHistory(prefs.getString("meeting_history", "").orEmpty())
@@ -134,6 +163,9 @@ class MainActivity : ComponentActivity() {
                         if (!showJoinLobby) {
                             HomeDashboard(
                                 nick = nick,
+                                avatar = avatar,
+                                onPickAvatar = { pickAvatar.launch("image/*") },
+                                onClearAvatar = { avatarJob?.cancel(); updateAvatar("") },
                                 setNick = { nick = it; prefs.edit().putString("name", it.trim()).apply() },
                                 servers = servers,
                                 onSaveServer = { saved -> saveServers(servers.filterNot { it.id == saved.id } + saved) },
@@ -178,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                     val key = findAdminKeyForInvite(invite, servers)
                                     runCatching { joinRoom(key) }.onFailure { status = "请核对会议邀请" }
                                 },
+                                avatar = avatar,
                                 headerExtra = {
                                     TextButton({ if (!connecting) { showJoinLobby = false; status = "" } }) {
                                         Text("← 主页", color = Muted)
@@ -189,7 +222,7 @@ class MainActivity : ComponentActivity() {
                         val room = remember { RoomState() }
                         BackHandler { room.back() }
                         val people = listOf(
-                            Person("self", "${nick.trim()}（我）", mic, cam, isHost = isHost, handRaised = handRaised) { Picture(video) }
+                            Person("self", "${nick.trim()}（我）", mic, cam, isHost = isHost, handRaised = handRaised, avatar = avatar) { Picture(video) }
                         ) + peers.values.map { link ->
                             val controllingThis = controlRole == RemoteControlRole.CONTROLLING && controllingPeerId == link.id
                             Person(
@@ -202,6 +235,7 @@ class MainActivity : ComponentActivity() {
                                 sharingAudio = link.sharingAudio,
                                 isHost = policy.hostId == link.id,
                                 handRaised = link.handRaised,
+                                avatar = link.avatar,
                                 canControl = link.canControl
                             ) {
                                 link.selected?.let { track ->
@@ -219,6 +253,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Room(
                             state = room,
+                            ink = ink,
                             title = titleText,
                             people = people,
                             messages = messages,
@@ -250,6 +285,10 @@ class MainActivity : ComponentActivity() {
     private var frontFacing = false
     private fun toggle(isAudio: Boolean) {
         status = ""
+        if (isAudio && !mic && checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED) {
+            permission.launch(arrayOf(RECORD_AUDIO))
+            return
+        }
         if (isAudio && !mic && policy.muteLocked && !isHost) {
             status = "主持人已开启全员静音，暂不允许自行开麦"
             return
@@ -259,7 +298,11 @@ class MainActivity : ComponentActivity() {
     private fun setDevice(isAudio: Boolean) {
         if (isAudio) {
             if (audio == null) { sound = factory.createAudioSource(MediaConstraints()); audio = factory.createAudioTrack("mic", sound) }
-            mic = !mic; audio?.setEnabled(mic)
+            mic = !mic
+            audio?.setEnabled(mic)
+            // Gate the WebRTC AudioRecord engine as well as the sender. setAudioRecording
+            // is present in the pinned M125 API and does not affect remote playout.
+            peers.values.forEach { it.setAudioRecording(mic); it.setLocalAudio(if (mic) audio else null) }
         } else {
             if (capture == null) {
                 val cams = Camera2Enumerator(this)
@@ -273,6 +316,7 @@ class MainActivity : ComponentActivity() {
             if (!cam) capture?.startCapture(960, 540, 24) else capture?.stopCapture()
             cam = !cam
             video?.setEnabled(cam)
+            ink.reset("self")
         }
         peers.values.forEach { it.attach() }; broadcast(state())
     }
@@ -373,6 +417,7 @@ class MainActivity : ComponentActivity() {
                             if (peers.containsKey(id)) MeetingChime.leave()
                             if (controllingPeerId == id) { controllingPeerId = null; controlRole = RemoteControlRole.NONE }
                             peers.remove(id)?.close()
+                            ink.reset(id)
                         }
                         else -> j.optJSONObject("data")?.let { peers[j.optString("from")]?.signal(it) }
                     }
@@ -389,6 +434,7 @@ class MainActivity : ComponentActivity() {
         var canCrop by mutableStateOf(false)
         var canControl by mutableStateOf(false)
         var handRaised by mutableStateOf(false)
+        var avatar by mutableStateOf<ImageBitmap?>(null)
         // Calling getTransceivers again disposes all previous receiver tracks on Android.
         private var channels = emptyList<RtpTransceiver>()
         val pc = factory.createPeerConnection(PeerConnection.RTCConfiguration(ice).apply { sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN }, this)!!
@@ -401,11 +447,23 @@ class MainActivity : ComponentActivity() {
         init { dc.registerObserver(this) }
         fun post(f: () -> Unit) { handler.post { if (!closed) f() } }
         fun close() { closed = true; dc.unregisterObserver(); dc.dispose(); pc.dispose() }
+        fun setAudioRecording(enabled: Boolean) {
+            pc.setAudioRecording(enabled)
+        }
+
+        fun setLocalAudio(track: AudioTrack?) {
+            channels.getOrNull(0)?.sender?.setTrack(track, false)
+        }
         fun attach() {
             if (channels.isEmpty()) channels = pc.transceivers.take(3)
             channels.forEachIndexed { i, t ->
                 t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
-                if (i < 2) t.sender.setTrack(if (i == 0) audio else video, false)
+                if (i < 2) {
+                    if (i == 0) {
+                        t.sender.setTrack(audio?.takeIf { mic }, false)
+                        pc.setAudioRecording(mic)
+                    } else t.sender.setTrack(video?.takeIf { cam }, false)
+                }
             }
         }
         fun offer() { pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO); repeat(2) { pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) }; attach(); pc.createOffer(observer(), MediaConstraints()) }
@@ -429,7 +487,9 @@ class MainActivity : ComponentActivity() {
         fun select() {
             sharing = media.optBoolean(2)
             val index = if (sharing) 2 else if (media.optBoolean(1)) 1 else -1
-            selected = channels.getOrNull(index)?.receiver?.track() as? VideoTrack
+            val next = channels.getOrNull(index)?.receiver?.track() as? VideoTrack
+            if (selected !== next) ink.reset(id)
+            selected = next
             if (!sharing && controllingPeerId == id) {
                 controllingPeerId = null
                 controlRole = RemoteControlRole.NONE
@@ -445,13 +505,17 @@ class MainActivity : ComponentActivity() {
             b.data.get(bytes)
             post {
                 val j = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return@post
+                ink.receive(j)
+                (j.opt("avatar") as? String)?.let { raw ->
+                    if (raw.isEmpty()) avatar = null else decodeAvatar(raw)?.let { avatar = it }
+                }
+                (j.opt("hand") as? Boolean)?.let { handRaised = it }
                 j.optJSONArray("media")?.let {
                     media = it
                     recording = j.optBoolean("recording")
                     canCrop = j.optBoolean("canCrop")
                     canControl = j.optBoolean("canControl")
                     sharingAudio = j.optBoolean("systemAudio")
-                    handRaised = j.optBoolean("hand")
                     select()
                 }
                 if (j.has("text")) messages.add(ChatMessage(label, j.optString("text")))
@@ -473,7 +537,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        override fun onStateChange() = post { send(state()) }
+        override fun onStateChange() = post {
+            if (dc.state() == DataChannel.State.OPEN) {
+                send(state())
+                send(avatarMessage())
+            }
+        }
         override fun onBufferedAmountChange(v: Long) {}
         override fun onIceCandidate(c: IceCandidate) = post { relay(JSONObject().put("candidate", JSONObject().put("candidate", c.sdp).put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex))) }
         override fun onIceCandidatesRemoved(c: Array<out IceCandidate>) {}
@@ -501,7 +570,8 @@ class MainActivity : ComponentActivity() {
             saveHistory(listOf(rec) + history.filterNot { it.id == rec.id })
         }
         connecting = false
-        socket?.cancel(); socket = null; peers.values.forEach { it.close() }; peers.clear(); messages.clear()
+        ink.clearLocal()
+        socket?.cancel(); socket = null; peers.values.forEach { it.setAudioRecording(false); it.close() }; peers.clear(); messages.clear()
         if (cam) capture?.stopCapture(); cam = false; mic = false; handRaised = false
         controllingPeerId = null; controlRole = RemoteControlRole.NONE
         myId = ""; policy = RoomPolicy(); joinedAtMs = 0L; hostedSession = false; activeInvite = ""

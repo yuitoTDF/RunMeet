@@ -145,7 +145,10 @@ private class VideoPixels {
     }
     val img = image ?: return
     if (zoom == null) {
-        Image(img, "视频", transform.fillMaxSize(), contentScale = if (peer == null) ContentScale.Crop else ContentScale.Fit)
+        Box(Modifier.aspectRatio(img.width.toFloat() / img.height).then(transform)) {
+            Image(img, "视频", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            InkOverlay()
+        }
         return
     }
     var preview by remember(zoom) { mutableStateOf<ImageBitmap?>(null) }
@@ -211,9 +214,10 @@ private class VideoPixels {
     }
     Box(Modifier.aspectRatio(zoom.aspect).then(pointerModifier)) {
         if (zoom.received.scale > 1f) preview?.let {
-            Image(it, null, transform.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
+            Image(it, null, Modifier.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
         }
-        Image(img, "共享屏幕", transform.fillMaxSize().shareLayer(zoom), contentScale = ContentScale.FillBounds)
+        Image(img, "共享屏幕", Modifier.fillMaxSize().shareLayer(zoom), contentScale = ContentScale.FillBounds)
+        InkOverlay(zoom)
     }
 }
 
@@ -303,6 +307,19 @@ fun main(args: Array<String>) = application {
                 if (!showJoinLobby) {
                     HomeDashboard(
                         nick = nick,
+                        avatar = meeting.avatar,
+                        onClearAvatar = { meeting.changeAvatar("") },
+                        onPickAvatar = {
+                            val dialog = JFileChooser().apply { dialogTitle = "选择头像" }
+                            if (dialog.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
+                                val file = dialog.selectedFile
+                                scope.launch {
+                                    runCatching {
+                                        meeting.changeAvatar(withContext(Dispatchers.IO) { avatarThumbnail(file) })
+                                    }.onFailure { meeting.status = "无法读取头像，请选择 JPG 或 PNG 图片" }
+                                }
+                            }
+                        },
                         setNick = { nick = it; prefs.put("name", it.trim()) },
                         servers = servers,
                         onSaveServer = { saved ->
@@ -394,6 +411,7 @@ fun main(args: Array<String>) = application {
                             val key = findAdminKeyForInvite(invite, servers)
                             meeting.attempt { meeting.join(invite, nick.trim(), key) }
                         },
+                        avatar = meeting.avatar,
                         headerExtra = {
                             TextButton({ showJoinLobby = false; meeting.status = "" }) {
                                 Text("← 返回主页", color = Muted)
@@ -445,12 +463,15 @@ fun main(args: Array<String>) = application {
             name = selfLabel,
             mic = meeting.mic,
             camera = meeting.cam,
+            sharing = share.active,
+            avatar = meeting.avatar,
             speaking = meeting.localSpeaking,
             sharingAudio = meeting.systemAudioActive,
             isHost = meeting.isHost,
             handRaised = meeting.handRaised
         ) {
-            Picture(meeting.video, rotation = meeting.rotation, mirrored = meeting.mirrored)
+            if (share.active) Picture(share.previewTrack)
+            else Picture(meeting.video, rotation = meeting.rotation, mirrored = meeting.mirrored)
         }
     ) + meeting.peers.values.map { p ->
         val controllingThis = meeting.controlRole == RemoteControlRole.CONTROLLING && meeting.controllingPeerId == p.id
@@ -465,6 +486,7 @@ fun main(args: Array<String>) = application {
             sharingAudio = p.sharingAudio,
             isHost = meeting.policy.hostId == p.id,
             handRaised = p.handRaised,
+            avatar = p.avatar,
             canControl = p.canControl
         ) {
             p.visible?.let {
@@ -494,6 +516,7 @@ fun main(args: Array<String>) = application {
         state = state,
         title = meeting.title,
         people = people,
+        ink = meeting.ink,
         messages = meeting.messages,
         status = meeting.status,
         dismiss = { meeting.status = "" },

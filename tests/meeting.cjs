@@ -71,6 +71,13 @@ const children = [
     }
     const [a, b] = pages;
     await a.waitForFunction(() => channels().length === 1);
+    assert.equal(await a.locator(".self.compact").count(), 2);
+    await a.click("#hand");
+    await b.waitForSelector(".hand-badge:not([hidden])");
+    assert.match(await a.textContent("#hand"), /放下手/);
+    assert.equal(await b.locator(".hand-badge:not([hidden])").count(), 1);
+    await a.click("#hand");
+    await b.waitForFunction(() => document.querySelectorAll(".hand-badge:not([hidden])").length === 0);
     await a.click("#mic");
     await a.click("#cam");
     await b.waitForFunction(
@@ -85,6 +92,13 @@ const children = [
       buffer: Buffer.alloc(70000, 65),
     });
     await b.waitForSelector("#messages a[download]");
+    await a.evaluate(() => {
+      broadcast({ line: [100, 100, 300, 200], id: myID });
+    });
+    await b.waitForFunction(() => {
+      const c = document.querySelectorAll(".tiles canvas")[1];
+      return c && c.getContext("2d").getImageData(100, 100, 1, 1).data[3] > 0;
+    });
     assert.equal(
       await b.evaluate(
         async () =>

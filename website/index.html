@@ -23,6 +23,13 @@
             >导入二维码<input id="image" type="file" accept="image/*" hidden
           /></label>
         </div>
+        <div class="avatar-picker">
+          <input id="avatar" type="file" accept="image/*" hidden />
+          <button id="chooseAvatar" type="button">
+            <img id="avatarPreview" alt="" hidden />选择头像
+          </button>
+          <button id="clearAvatar" type="button" hidden>清除头像</button>
+        </div>
         <input id="name" placeholder="你的名字" maxlength="24" /><input
           id="invite"
           placeholder="https://runmeet.stream/#…"
@@ -63,7 +70,7 @@
       </section>
       <section id="meeting" hidden>
         <header class="top">
-          <strong id="meetingTitle"></strong><span id="participants"></span
+          <strong id="meetingTitle"></strong><span id="participants"></span><span id="hands" role="status"></span
           ><button id="leave" class="danger">离开</button>
         </header>
         <div class="stage">
@@ -87,6 +94,7 @@
           <button id="mic">打开麦克风</button
           ><button id="cam">打开摄像头</button
           ><button id="screen">共享屏幕</button
+          ><button id="hand" aria-pressed="false">举手</button
           ><button id="annotate">批注</button
           ><button id="clear">清空批注</button
           ><button id="record">本地录制</button>
