@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import org.json.*
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val inCall = titleText.isNotEmpty()
+            val scope = rememberCoroutineScope()
             LaunchedEffect(Unit) {
                 val found = withContext(Dispatchers.IO) { UpdateChecker.checkLatest(APP_VERSION) }
                 if (found != null) updateInfo = found
@@ -154,7 +156,15 @@ class MainActivity : ComponentActivity() {
                                     runCatching { joinRoom(key) }.onFailure { status = "请核对会议邀请" }
                                 },
                                 status = status,
-                                onClearStatus = { status = "" }
+                                onClearStatus = { status = "" },
+                                onCheckUpdate = {
+                                    status = ""
+                                    scope.launch {
+                                        val found = withContext(Dispatchers.IO) { UpdateChecker.checkLatest(APP_VERSION) }
+                                        if (found != null) updateInfo = found
+                                        else status = "当前已是最新版本 v$APP_VERSION"
+                                    }
+                                }
                             )
                         } else {
                             BackHandler {
@@ -355,8 +365,12 @@ class MainActivity : ComponentActivity() {
                                 "kick" -> leave("你已被主持人移出会议")
                             }
                         }
-                        "existing", "new" -> { val link = Link(id, j.getString("name")); peers[id] = link; if (j.getString("kind") == "existing") link.offer() }
+                        "existing", "new" -> {
+                            val link = Link(id, j.getString("name")); peers[id] = link
+                            if (j.getString("kind") == "existing") link.offer() else MeetingChime.join()
+                        }
                         "left" -> {
+                            if (peers.containsKey(id)) MeetingChime.leave()
                             if (controllingPeerId == id) { controllingPeerId = null; controlRole = RemoteControlRole.NONE }
                             peers.remove(id)?.close()
                         }

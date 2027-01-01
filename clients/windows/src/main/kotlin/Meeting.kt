@@ -302,6 +302,19 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         else micPreview.stop()
     }
 
+    var chimeEnabled by mutableStateOf(prefs.getBoolean("join_chime", true))
+        private set
+
+    fun setChime(on: Boolean) {
+        chimeEnabled = on
+        prefs.putBoolean("join_chime", on)
+    }
+
+    private fun playChime(join: Boolean) {
+        if (!chimeEnabled || customFactory != null) return
+        if (join) MeetingChime.join(selectedSpeaker) else MeetingChime.leave(selectedSpeaker)
+    }
+
     fun rotate() { rotation = (rotation + 90) % 360 }
 
     fun toggleMirror() {
@@ -645,9 +658,10 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
                         "existing", "new" -> {
                             val p = Peer(id, msg.getString("name"))
                             peers[id] = p
-                            if (msg.getString("kind") == "existing") p.offer()
+                            if (msg.getString("kind") == "existing") p.offer() else playChime(true)
                         }
                         "left" -> {
+                            if (peers.containsKey(id)) playChime(false)
                             if (activeControllerId == id) revokeControl()
                             if (incomingControlRequest?.first == id) incomingControlRequest = null
                             if (controllingPeerId == id) {

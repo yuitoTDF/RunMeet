@@ -163,37 +163,47 @@ import kotlin.math.*
 @Composable private fun JoinForm(nick: String, setNick: (String) -> Unit, invite: String, setInvite: (String) -> Unit,
     qrLabel: String, qr: () -> Unit, status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit, compact: Boolean) {
     val address = remember(invite) { invitationAddress(invite) }
-    val invalid = invite.isNotBlank() && address == null
-    val ready = nick.isNotBlank() && address != null
+    val inviteErr = remember(invite) { invitationError(invite) }
+    val invalid = inviteErr != null
+    var localHint by remember { mutableStateOf("") }
     val shape = RoundedCornerShape(15.dp)
     Text("准备入会", fontSize = if (compact) 24.sp else 32.sp, lineHeight = if (compact) 32.sp else 44.sp,
         fontWeight = FontWeight.Bold)
     if (!compact) Text("确认你的显示名称和会议邀请", color = Muted, modifier = Modifier.padding(top = 6.dp))
     Spacer(Modifier.height(if (compact) 14.dp else 28.dp))
-    OutlinedTextField(nick, { setNick(it.take(24)) }, Modifier.fillMaxWidth(), enabled = !connecting, singleLine = true,
+    OutlinedTextField(nick, { setNick(it.take(24)); localHint = "" }, Modifier.fillMaxWidth(), enabled = !connecting, singleLine = true,
         label = { Text("显示名称") }, leadingIcon = { Symbol(Mark.User) }, placeholder = { Text("其他人将看到这个名字") },
         keyboardOptions = KeyboardOptions(imeAction = if (address != null) ImeAction.Done else ImeAction.Next), shape = shape)
     Spacer(Modifier.height(14.dp))
+    OutlinedTextField(invite, { setInvite(it); localHint = "" }, Modifier.fillMaxWidth(), enabled = !connecting,
+        singleLine = true, isError = invalid,
+        label = { Text("会议邀请") },
+        placeholder = { Text("粘贴 https://runmeet.stream/#runmeet://… 或 runmeet://…") },
+        leadingIcon = { Symbol(Mark.Link) },
+        trailingIcon = if (invite.isBlank() || connecting) null else {{
+            IconButton({ setInvite(""); localHint = "" }, Modifier.semantics { contentDescription = "清空邀请" }) { Symbol(Mark.Close) }
+        }},
+        shape = shape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
     if (address != null) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).background(Color(0xFFECEBFF), shape).padding(start = 14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Symbol(Mark.Shield, Violet)
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("会议服务器", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
-                Text(address, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-            TextButton({ setInvite("") }, enabled = !connecting) { Text("更换") }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp).background(Color(0xFFECEBFF), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Symbol(Mark.Shield, Violet, 18.dp)
+            Text("已识别会议服务器：$address", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    } else {
-        OutlinedTextField(invite, { setInvite(it.trim()) }, Modifier.fillMaxWidth(), singleLine = true, isError = invalid,
-            label = { Text("会议邀请") }, placeholder = { Text("粘贴完整邀请链接") }, leadingIcon = { Symbol(Mark.Link) },
-            trailingIcon = if (invite.isBlank()) null else {{ IconButton({ setInvite("") }, Modifier.semantics { contentDescription = "清空邀请" }) { Symbol(Mark.Close) } }},
-            shape = shape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
     }
-    if (invalid || status.isNotBlank() && !connecting) Text(if (invalid) "邀请不完整，请粘贴原链接或使用二维码" else status,
-        color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+    val errText = inviteErr ?: localHint.ifBlank { if (!connecting) status else "" }
+    if (errText.isNotBlank()) Text(errText, color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Spacer(Modifier.height(if (compact) 18.dp else 26.dp))
-    Button(join, Modifier.fillMaxWidth().height(54.dp), enabled = ready && !connecting, shape = shape,
+    Button({
+        when {
+            nick.isBlank() -> localHint = "请先填写你的显示名称"
+            invite.isBlank() -> localHint = "请先粘贴完整的会议邀请链接或扫描二维码"
+            address == null -> localHint = inviteErr ?: "邀请链接格式无效，请核对后重试"
+            else -> { localHint = ""; join() }
+        }
+    }, Modifier.fillMaxWidth().height(54.dp), enabled = !connecting, shape = shape,
         colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFFE3E2F6), disabledContentColor = Color(0xFF67618E))) {
         if (connecting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Text(if (connecting) "  正在连接…" else "加入会议", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

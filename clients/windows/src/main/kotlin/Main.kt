@@ -15,6 +15,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.ContentScale
@@ -35,6 +37,7 @@ import dev.onvoid.webrtc.media.video.*
 import dev.onvoid.webrtc.media.video.desktop.DesktopSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -71,6 +74,27 @@ private fun openUrl(url: String) {
     runCatching {
         if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(URI(url))
     }
+}
+
+private fun renderAppIcon(px: Int): java.awt.image.BufferedImage {
+    val img = java.awt.image.BufferedImage(px, px, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+    val g = img.createGraphics()
+    try {
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        val arc = px * 0.30f
+        g.paint = java.awt.GradientPaint(0f, 0f, java.awt.Color(0x88, 0x76, 0xFF), px.toFloat(), px.toFloat(), java.awt.Color(0x57, 0x49, 0xDA))
+        g.fill(java.awt.geom.RoundRectangle2D.Float(0f, 0f, px.toFloat(), px.toFloat(), arc, arc))
+        val scale = px / 40f
+        g.stroke = java.awt.BasicStroke(3.3f * scale, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND)
+        listOf(8, 18, 12, 20, 8).forEachIndexed { i, h ->
+            val x = (9f + i * 5.5f) * scale
+            g.color = if (i == 4) java.awt.Color(0x64, 0xE3, 0xB3) else java.awt.Color.WHITE
+            g.draw(java.awt.geom.Line2D.Float(x, (20f - h / 2f) * scale, x, (20f + h / 2f) * scale))
+        }
+    } finally {
+        g.dispose()
+    }
+    return img
 }
 
 private class VideoPixels {
@@ -195,12 +219,18 @@ private class VideoPixels {
 
 fun main(args: Array<String>) = application {
     val meeting = remember { Meeting() }
+    val appIcons = remember { listOf(16, 24, 32, 48, 64, 128, 256).map(::renderAppIcon) }
+    val windowIcon = remember(appIcons) { BitmapPainter(appIcons.last().toComposeImageBitmap()) }
     Window(
         onCloseRequest = { meeting.dispose(); exitApplication() },
         title = meeting.title.ifBlank { "RunMeet" },
+        icon = windowIcon,
         state = rememberWindowState(width = 1180.dp, height = 780.dp)
     ) {
-        LaunchedEffect(window) { window.minimumSize = java.awt.Dimension(640, 440) }
+        LaunchedEffect(window) {
+            window.minimumSize = java.awt.Dimension(640, 440)
+            window.iconImages = appIcons
+        }
         LaunchedEffect(Unit) {
             if (args.singleOrNull() == "--smoke-test") {
                 withFrameNanos { }
@@ -237,6 +267,9 @@ fun main(args: Array<String>) = application {
         var servers by remember { mutableStateOf(SuiteCodec.decodeServers(prefs.get("saved_servers", ""))) }
         var history by remember { mutableStateOf(SuiteCodec.decodeHistory(prefs.get("meeting_history", ""))) }
         var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+        var updateProgress by remember { mutableStateOf<Float?>(null) }
+        var updateStage by remember { mutableStateOf("") }
+        val scope = rememberCoroutineScope()
 
         fun saveServers(next: List<SavedServer>) {
             servers = next
@@ -296,6 +329,49 @@ fun main(args: Array<String>) = application {
                         },
                         status = meeting.status,
                         onClearStatus = { meeting.status = "" },
+                        onDirectUpdate = { info ->
+                            if (!WindowsUpdater.isInstalledApp()) {
+                                openUrl(info.releaseUrl)
+                                return@HomeDashboard
+                            }
+                            if (updateStage.isNotBlank()) return@HomeDashboard
+                            meeting.status = ""
+                            updateStage = "准备下载更新…"
+                            updateProgress = 0f
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        WindowsUpdater.downloadAndApply(info) { prog, stage ->
+                                            ui {
+                                                updateProgress = prog
+                                                updateStage = stage
+                                            }
+                                        }
+                                    }
+                                }.onSuccess {
+                                    meeting.dispose()
+                                    exitApplication()
+                                }.onFailure { err ->
+                                    updateStage = ""
+                                    updateProgress = null
+                                    meeting.status = err.message ?: "自动更新失败，请点击「详情」手动下载"
+                                }
+                            }
+                        },
+                        updateProgress = updateProgress,
+                        updateStage = updateStage,
+                        onCheckUpdate = {
+                            if (updateStage.isNotBlank()) return@HomeDashboard
+                            meeting.status = ""
+                            scope.launch {
+                                val found = withContext(Dispatchers.IO) { UpdateChecker.checkLatest(APP_VERSION) }
+                                if (found != null) {
+                                    updateInfo = found
+                                } else {
+                                    meeting.status = "当前已是最新版本 v$APP_VERSION"
+                                }
+                            }
+                        },
                         headerExtra = {
                             TextButton({ meeting.refreshDevices(); lobbySettings = true }) {
                                 Symbol(Mark.Tune, Muted, 18.dp); Spacer(Modifier.width(6.dp)); Text("音视频设置", color = Muted)
@@ -744,6 +820,12 @@ fun main(args: Array<String>) = application {
                         Text("测试")
                     }
                 }
+
+                FilterChip(
+                    selected = meeting.chimeEnabled,
+                    onClick = { meeting.setChime(!meeting.chimeEnabled) },
+                    label = { Text(if (meeting.chimeEnabled) "成员加入/退出提示音：开" else "成员加入/退出提示音：关") }
+                )
 
                 HorizontalDivider(color = secondaryText.copy(alpha = 0.2f))
 

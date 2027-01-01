@@ -38,6 +38,10 @@ internal fun HomeDashboard(
     onJoinDirectly: (invite: String, adminKey: String?) -> Unit,
     status: String,
     onClearStatus: () -> Unit,
+    onDirectUpdate: ((UpdateInfo) -> Unit)? = null,
+    updateProgress: Float? = null,
+    updateStage: String = "",
+    onCheckUpdate: (() -> Unit)? = null,
     headerExtra: @Composable () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -87,25 +91,62 @@ internal fun HomeDashboard(
                             .padding(horizontal = 9.dp, vertical = 3.dp), fontSize = 12.sp, color = Violet, fontWeight = FontWeight.Medium)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (onCheckUpdate != null) {
+                            TextButton(onCheckUpdate, enabled = updateStage.isBlank()) {
+                                Symbol(Mark.Refresh, Muted, 16.dp); Spacer(Modifier.width(5.dp))
+                                Text("检查更新", color = Muted)
+                            }
+                        }
                         headerExtra()
                     }
                 }
 
                 // Update banner
-                if (update != null) {
-                    Row(
+                if (update != null || updateStage.isNotBlank()) {
+                    val updating = updateStage.isNotBlank()
+                    Column(
                         Modifier.fillMaxWidth().background(Color(0xFFECEBFF), RoundedCornerShape(16.dp))
                             .border(1.dp, Violet.copy(.28f), RoundedCornerShape(16.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("发现新版本 v${update.latestVersion}", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 15.sp)
-                            Text("当前版本 v$APP_VERSION，建议升级以获得最新功能与修复", color = Muted, fontSize = 13.sp)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (updating) "正在更新 RunMeet" else "发现新版本 v${update?.latestVersion.orEmpty()}",
+                                    fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 15.sp
+                                )
+                                Text(
+                                    if (updating) updateStage
+                                    else if (onDirectUpdate != null) "当前版本 v$APP_VERSION，支持应用内一键下载校验并重启更新"
+                                    else "当前版本 v$APP_VERSION，请前往发布页下载新版本安装包",
+                                    color = Muted, fontSize = 13.sp
+                                )
+                            }
+                            if (!updating && update != null) {
+                                if (onDirectUpdate != null) {
+                                    Button({ onDirectUpdate(update) }, shape = RoundedCornerShape(10.dp)) { Text("立即更新") }
+                                    OutlinedButton({ onOpenUrl(update.releaseUrl) }, shape = RoundedCornerShape(10.dp)) { Text("详情") }
+                                } else {
+                                    Button({ onOpenUrl(update.releaseUrl) }, shape = RoundedCornerShape(10.dp)) { Text("前往下载") }
+                                }
+                                SmallAction(Mark.Close, "忽略更新", onDismissUpdate)
+                            }
                         }
-                        Button({ onOpenUrl(update.releaseUrl) }, shape = RoundedCornerShape(10.dp)) { Text("查看更新") }
-                        SmallAction(Mark.Close, "忽略更新", onDismissUpdate)
+                        if (updating) {
+                            if (updateProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { updateProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape))
+                            }
+                        }
                     }
                 }
 
