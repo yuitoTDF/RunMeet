@@ -73,14 +73,14 @@ const children = [
     const [a, b] = pages;
     await a.waitForFunction(() => channels().length === 1);
     assert.equal(await a.locator(".self.compact").count(), 4);
-    await b.locator(".hand-badge:not([hidden])").first().waitFor();
+    await b.waitForFunction(() => [...document.querySelectorAll(".hand-badge")].some(x => !x.hidden));
     assert.match(await b.textContent("#hands"), /Ada/);
     assert.match(await a.textContent("#hand"), /放下手/);
-    assert.equal(await b.locator(".hand-badge:not([hidden])").count(), 3);
+    assert.equal(await b.locator(".hand-badge").evaluateAll(xs => xs.filter(x => !x.hidden).length), 3);
     await a.click("#hand");
-    await b.waitForFunction(() => document.querySelectorAll(".hand-badge:not([hidden])").length === 0);
+    await b.waitForFunction(() => [...document.querySelectorAll(".hand-badge")].every(x => x.hidden));
     await b.click("#hand");
-    await a.locator(".hand-badge:not([hidden])").first().waitFor();
+    await a.waitForFunction(() => [...document.querySelectorAll(".hand-badge")].some(x => !x.hidden));
     await b.click("#hand");
     await a.waitForFunction(() => !document.querySelector("#hands").textContent);
     await a.click("#mic");
