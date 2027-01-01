@@ -68,14 +68,40 @@ const children = [
       await p.waitForFunction(() => document.querySelector("#invite").value);
       await p.click("#join");
       await p.waitForSelector("#meeting");
+      if (name === "Ada") await p.click("#hand"); // Raised before Bob joins.
     }
     const [a, b] = pages;
     await a.waitForFunction(() => channels().length === 1);
+    assert.equal(await a.locator(".self.compact").count(), 4);
+    await b.waitForFunction(() => [...document.querySelectorAll(".hand-badge")].some(x => !x.hidden));
+    assert.match(await b.textContent("#hands"), /Ada/);
+    assert.match(await a.textContent("#hand"), /放下手/);
+    assert.equal(await b.locator(".hand-badge").evaluateAll(xs => xs.filter(x => !x.hidden).length), 3);
+    await a.click("#hand");
+    await b.waitForFunction(() => [...document.querySelectorAll(".hand-badge")].every(x => x.hidden));
+    await b.click("#hand");
+    await a.waitForFunction(() => [...document.querySelectorAll(".hand-badge")].some(x => !x.hidden));
+    await b.click("#hand");
+    await a.waitForFunction(() => !document.querySelector("#hands").textContent);
     await a.click("#mic");
     await a.click("#cam");
     await b.waitForFunction(
-      () => document.querySelectorAll(".tiles video")[1].videoWidth > 0,
+      () => [...document.querySelectorAll(".tiles video")].some(v => v.videoWidth > 0),
     );
+    // Camera and screen share must coexist as independent video tiles.
+    await a.click("#screen");
+    await b.waitForFunction(() => {
+      const tiles = [...document.querySelectorAll(".self:not([hidden])")];
+      return tiles.length >= 3 && tiles.some((x) => x.classList.contains("present"));
+    });
+    assert.equal(await a.evaluate(() => tracks[1] !== null && tracks[2] !== null), true);
+    // Stopping screen share keeps the camera live; stopping camera is independent too.
+    await a.click("#screen");
+    await a.waitForFunction(() => tracks[1] !== null && tracks[2] === null);
+    await a.click("#cam");
+    await a.waitForFunction(() => tracks[1] === null && tracks[2] === null);
+    await a.click("#cam");
+    await a.waitForFunction(() => tracks[1] !== null);
     await a.fill("#chat", "hello");
     await a.click("#send");
     await b.getByText("Ada：hello").waitFor();
@@ -85,6 +111,14 @@ const children = [
       buffer: Buffer.alloc(70000, 65),
     });
     await b.waitForSelector("#messages a[download]");
+    await a.evaluate(() => {
+      broadcast({ line: [100, 100, 300, 200], id: myID });
+    });
+    await b.waitForFunction(() => {
+      return [...document.querySelectorAll(".tiles canvas")].some(c =>
+        c.getContext("2d").getImageData(100, 100, 1, 1).data[3] > 0,
+      );
+    });
     assert.equal(
       await b.evaluate(
         async () =>

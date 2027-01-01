@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -16,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pion/turn/v4"
 	qr "github.com/skip2/go-qrcode"
+	"io"
 	"log"
 	"math/big"
 	"net"
@@ -33,6 +35,7 @@ import (
 
 var listen = flag.Int("port", 8443, "HTTPS management and WSS port")
 var data = flag.String("data", "runmeet-data", "server configuration directory")
+var showVersion = flag.Bool("version", false, "print server version and exit")
 var address, adminKey string
 var currentCert atomic.Pointer[tls.Certificate]
 var customCert *x509.Certificate
@@ -180,7 +183,12 @@ func console(w http.ResponseWriter, r *http.Request) {
 		img = base64.StdEncoding.EncodeToString(b)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"url": invite(), "qr": img, "names": names, "title": title, "address": address, "id": token, "until": until})
+	json.NewEncoder(w).Encode(map[string]any{"url": invite(), "qr": img, "names": names, "title": title, "address": address, "id": token, "until": until, "version": ui.Version})
+}
+
+func versionHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"version": ui.Version})
 }
 func (p *peer) send(v any) {
 	b, _ := json.Marshal(v)
@@ -470,16 +478,116 @@ func configure(value string, save bool) error {
 func handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /join", join)
+	m.HandleFunc("GET /version", versionHandler)
 	for _, path := range []string{"POST /address", "POST /start", "POST /end", "GET /status"} {
 		m.HandleFunc(path, console)
 	}
 	return ui.Admin(m)
 }
 
+type prefixConn struct {
+	net.Conn
+	first byte
+	used  bool
+}
+
+func (p *prefixConn) Read(b []byte) (int, error) {
+	if !p.used && len(b) > 0 {
+		b[0] = p.first
+		p.used = true
+		return 1, nil
+	}
+	return p.Conn.Read(b)
+}
+
+type redirectListener struct {
+	net.Listener
+	ch     chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newRedirectListener(base net.Listener) *redirectListener {
+	rl := &redirectListener{
+		Listener: base,
+		ch:       make(chan net.Conn, 64),
+		closed:   make(chan struct{}),
+	}
+	go rl.serve()
+	return rl
+}
+
+func (rl *redirectListener) serve() {
+	for {
+		c, err := rl.Listener.Accept()
+		if err != nil {
+			rl.once.Do(func() { close(rl.closed) })
+			return
+		}
+		go rl.inspect(c)
+	}
+}
+
+func (rl *redirectListener) inspect(c net.Conn) {
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var first [1]byte
+	if _, err := io.ReadFull(c, first[:]); err != nil {
+		c.Close()
+		return
+	}
+	pc := &prefixConn{Conn: c, first: first[0]}
+	// TLS ClientHello records always begin with byte 0x16 (Handshake).
+	if first[0] == 0x16 {
+		_ = c.SetReadDeadline(time.Time{})
+		select {
+		case rl.ch <- pc:
+		case <-rl.closed:
+			c.Close()
+		}
+		return
+	}
+	// Plain HTTP on the HTTPS port: redirect cleanly to https://
+	defer c.Close()
+	req, err := http.ReadRequest(bufio.NewReader(pc))
+	if err != nil {
+		return
+	}
+	targetHost := req.Host
+	if targetHost == "" {
+		mu.Lock()
+		targetHost = address
+		mu.Unlock()
+	}
+	if targetHost == "" {
+		targetHost = fmt.Sprintf("127.0.0.1:%d", *listen)
+	}
+	target := "https://" + targetHost + req.URL.RequestURI()
+	resp := "HTTP/1.1 307 Temporary Redirect\r\nLocation: " + target + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+	_, _ = io.WriteString(c, resp)
+}
+
+func (rl *redirectListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-rl.ch:
+		return c, nil
+	case <-rl.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (rl *redirectListener) Close() error {
+	rl.once.Do(func() { close(rl.closed) })
+	return rl.Listener.Close()
+}
+
 func main() {
 	chain := flag.String("cert", "", "public IP certificate chain PEM")
 	key := flag.String("key", "", "TLS private key PEM")
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("RunMeet %s\n", ui.Version)
+		return
+	}
 	if *listen < 1 || *listen > 65535 {
 		log.Fatal("invalid -port")
 	}
@@ -525,6 +633,9 @@ func main() {
 			mu.Unlock()
 		}
 	}()
-	log.Printf("RunMeet %s 管理与信令 https://<服务端IP>:%d/ TLS SHA256: %s", ui.Version, *listen, pin)
-	log.Fatal(s.ListenAndServeTLS("", ""))
+	log.Printf("RunMeet %s 管理与信令 https://<服务端IP>:%d/ (自动跳转 HTTP->HTTPS) TLS SHA256: %s", ui.Version, *listen, pin)
+	rawLn, err := net.Listen("tcp", s.Addr)
+	must(err)
+	tlsLn := tls.NewListener(newRedirectListener(rawLn), s.TLSConfig)
+	log.Fatal(s.Serve(tlsLn))
 }

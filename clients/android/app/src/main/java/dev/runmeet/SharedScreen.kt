@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -34,7 +35,13 @@ internal fun SharedScreen(
         val zoom = remember { ShareZoom() }
         val view = remember { VideoTexture(context, egl, zoom) }
         var preview by remember { mutableStateOf<ImageBitmap?>(null) }
-        if (canCrop) zoom.Sync(send) { preview = view.bitmap?.asImageBitmap() }
+        if (canCrop) zoom.Sync(send) {
+            // Readback is optional: a lost surface must not cancel the source ROI request.
+            preview = runCatching {
+                val scale = minOf(1f, 960f / maxOf(view.width, view.height, 1))
+                view.getBitmap((view.width * scale).toInt(), (view.height * scale).toInt())?.asImageBitmap()
+            }.getOrNull()
+        }
         val gestureMod = if (controlling && onControlInput != null) {
             Modifier.pointerInput(zoom, controlling) {
                 detectTapGestures(
@@ -74,11 +81,12 @@ internal fun SharedScreen(
         } else {
             Modifier.shareGestures(zoom)
         }
-        Box(Modifier.aspectRatio(zoom.aspect).then(gestureMod)) {
+        Box(Modifier.aspectRatio(zoom.aspect).clipToBounds().then(gestureMod)) {
             if (zoom.received.scale > 1f) preview?.let {
                 Image(it, null, Modifier.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
             }
             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().shareLayer(zoom))
+            InkOverlay(zoom = zoom)
         }
         BindVideo(track, view)
     }
@@ -89,7 +97,10 @@ internal fun SharedScreen(
     key(track) {
         val view = remember { VideoTexture(context, egl, mirror = mirror) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            AndroidView(factory = { view }, modifier = Modifier.aspectRatio(view.aspect))
+            Box(Modifier.aspectRatio(view.aspect).clipToBounds()) {
+                AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+                InkOverlay(mirror = mirror)
+            }
         }
         BindVideo(track, view)
     }

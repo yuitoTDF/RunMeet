@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -38,6 +39,13 @@ internal fun HomeDashboard(
     onJoinDirectly: (invite: String, adminKey: String?) -> Unit,
     status: String,
     onClearStatus: () -> Unit,
+    onDirectUpdate: ((UpdateInfo) -> Unit)? = null,
+    updateProgress: Float? = null,
+    updateStage: String = "",
+    onCheckUpdate: (() -> Unit)? = null,
+    avatar: ImageBitmap? = null,
+    onPickAvatar: (() -> Unit)? = null,
+    onClearAvatar: (() -> Unit)? = null,
     headerExtra: @Composable () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
@@ -72,6 +80,7 @@ internal fun HomeDashboard(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 860.dp
+        val narrow = maxWidth < 430.dp
         val pad = if (compact) 18.dp else 40.dp
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = pad, vertical = 12.dp),
@@ -87,25 +96,78 @@ internal fun HomeDashboard(
                             .padding(horizontal = 9.dp, vertical = 3.dp), fontSize = 12.sp, color = Violet, fontWeight = FontWeight.Medium)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (onCheckUpdate != null) {
+                            if (narrow) IconButton(onCheckUpdate, enabled = updateStage.isBlank()) {
+                                Symbol(Mark.Refresh, Muted, 19.dp)
+                            } else TextButton(onCheckUpdate, enabled = updateStage.isBlank()) {
+                                Symbol(Mark.Refresh, Muted, 16.dp); Spacer(Modifier.width(5.dp))
+                                Text("检查更新", color = Muted)
+                            }
+                        }
                         headerExtra()
+                        if (onPickAvatar != null) {
+                            var avatarMenu by remember { mutableStateOf(false) }
+                            Box {
+                                Box(Modifier.clip(CircleShape).clickable { avatarMenu = true }) {
+                                    Avatar(nick.ifBlank { "我" }, 38.dp, 0, avatar)
+                                }
+                                DropdownMenu(avatarMenu, { avatarMenu = false }) {
+                                    DropdownMenuItem(text = { Text("更换头像") }, onClick = { avatarMenu = false; onPickAvatar() })
+                                    if (avatar != null && onClearAvatar != null) {
+                                        DropdownMenuItem(text = { Text("移除头像") }, onClick = { avatarMenu = false; onClearAvatar() })
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
                 // Update banner
-                if (update != null) {
-                    Row(
+                if (update != null || updateStage.isNotBlank()) {
+                    val updating = updateStage.isNotBlank()
+                    Column(
                         Modifier.fillMaxWidth().background(Color(0xFFECEBFF), RoundedCornerShape(16.dp))
                             .border(1.dp, Violet.copy(.28f), RoundedCornerShape(16.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("发现新版本 v${update.latestVersion}", fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 15.sp)
-                            Text("当前版本 v$APP_VERSION，建议升级以获得最新功能与修复", color = Muted, fontSize = 13.sp)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (updating) "正在更新 RunMeet" else "发现新版本 v${update?.latestVersion.orEmpty()}",
+                                    fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 15.sp
+                                )
+                                Text(
+                                    if (updating) updateStage
+                                    else if (onDirectUpdate != null) "当前版本 v$APP_VERSION，支持应用内一键下载校验并重启更新"
+                                    else "当前版本 v$APP_VERSION，请前往发布页下载新版本安装包",
+                                    color = Muted, fontSize = 13.sp
+                                )
+                            }
+                            if (!updating && update != null) {
+                                if (onDirectUpdate != null) {
+                                    Button({ onDirectUpdate(update) }, shape = RoundedCornerShape(10.dp)) { Text("立即更新") }
+                                    OutlinedButton({ onOpenUrl(update.releaseUrl) }, shape = RoundedCornerShape(10.dp)) { Text("详情") }
+                                } else {
+                                    Button({ onOpenUrl(update.releaseUrl) }, shape = RoundedCornerShape(10.dp)) { Text("前往下载") }
+                                }
+                                SmallAction(Mark.Close, "忽略更新", onDismissUpdate)
+                            }
                         }
-                        Button({ onOpenUrl(update.releaseUrl) }, shape = RoundedCornerShape(10.dp)) { Text("查看更新") }
-                        SmallAction(Mark.Close, "忽略更新", onDismissUpdate)
+                        if (updating) {
+                            if (updateProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { updateProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape))
+                            }
+                        }
                     }
                 }
 
