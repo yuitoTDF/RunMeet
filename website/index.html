@@ -15,11 +15,14 @@
         <div class="scan" hidden>
           <video id="video" muted playsinline></video>
           <div class="reticle"></div>
+          <span class="scan-hint">将会议二维码放入框内，自动识别</span>
         </div>
-        <button id="camera">扫码入会</button>
-        <label class="drop"
-          >导入二维码<input id="image" type="file" accept="image/*" hidden
-        /></label>
+        <div class="scan-actions">
+          <button id="camera" type="button">扫码入会</button>
+          <label class="drop"
+            >导入二维码<input id="image" type="file" accept="image/*" hidden
+          /></label>
+        </div>
         <input id="name" placeholder="你的名字" maxlength="24" /><input
           id="invite"
           placeholder="https://runmeet.stream/#…"

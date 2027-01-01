@@ -19,8 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.*
@@ -65,10 +63,12 @@ class MainActivity : ComponentActivity() {
     private var helper: SurfaceTextureHelper? = null
     private var source: VideoSource? = null
     private var sound: AudioSource? = null
-    private val scan = registerForActivityResult(ScanContract()) { result ->
-        result.contents?.trim()?.let { value ->
-            if (invitationAddress(value) == null) status = "这不是有效的会议二维码"
-            else { invite = value; status = "" }
+    private val scan = registerForActivityResult(StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            result.data?.getStringExtra(ScanActivity.EXTRA_QR_RESULT)?.trim()?.let { value ->
+                if (invitationAddress(value) == null) status = "这不是有效的会议二维码"
+                else { invite = value; status = "" }
+            }
         }
     }
     private val permission = registerForActivityResult(RequestMultiplePermissions()) { result ->
@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
                             Lobby(
                                 nick, { nick = it }, invite, { invite = it; status = "" }, "扫描二维码", {
                                     if (cam) toggle(false)
-                                    scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
+                                    scan.launch(Intent(this@MainActivity, ScanActivity::class.java))
                                 }, mic, cam, microphone, camera, status, connecting, { leave("") }, {
                                     val key = findAdminKeyForInvite(invite, servers)
                                     runCatching { joinRoom(key) }.onFailure { status = "请核对会议邀请" }
