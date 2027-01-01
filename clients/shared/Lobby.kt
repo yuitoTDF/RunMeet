@@ -111,7 +111,8 @@ import kotlin.math.*
 
 @Composable internal fun Lobby(nick: String, setNick: (String) -> Unit, invite: String, setInvite: (String) -> Unit,
     qrLabel: String, qr: () -> Unit, mic: Boolean, cam: Boolean, toggleMic: () -> Unit, toggleCam: () -> Unit,
-    status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit, video: @Composable () -> Unit) {
+    status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit,
+    headerExtra: @Composable () -> Unit = {}, video: @Composable () -> Unit) {
     var help by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 800.dp
@@ -122,8 +123,11 @@ import kotlin.math.*
             Row(Modifier.widthIn(max = 1200.dp).fillMaxWidth().height(if (compact) 68.dp else 96.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Brand(compact)
-                TextButton({ help = true }) {
-                    Symbol(Mark.Help, Muted, 18.dp); Spacer(Modifier.width(6.dp)); Text("入会帮助", color = Muted)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    headerExtra()
+                    TextButton({ help = true }) {
+                        Symbol(Mark.Help, Muted, 18.dp); Spacer(Modifier.width(6.dp)); Text("入会帮助", color = Muted)
+                    }
                 }
             }
             Spacer(Modifier.weight(1f))

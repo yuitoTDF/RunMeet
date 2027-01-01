@@ -16,7 +16,14 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            clients/windows/build.gradle
+            clients/windows/settings.gradle
+            clients/gradle/wrapper/gradle-wrapper.properties
       - name: Package and launch the native client
         shell: pwsh
         run: ./clients/windows/package.ps1
@@ -55,7 +62,14 @@ jobs:
           (cd tests && npx playwright install --with-deps chromium)
           make test-web
       - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            clients/android/app/build.gradle
+            clients/android/settings.gradle
+            clients/gradle/wrapper/gradle-wrapper.properties
       - uses: android-actions/setup-android@v3
         with: { packages: platform-tools }
       - name: Build Android and cross-compile servers

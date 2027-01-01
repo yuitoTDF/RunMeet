@@ -18,7 +18,17 @@ class Screen(private val factory: PeerConnectionFactory) {
     private val viewers = ConcurrentHashMap<String, Output>()
     var active by mutableStateOf(false)
         private set
-    var profile by mutableStateOf(Quality.DOCUMENT)
+    var profile by mutableStateOf(
+        runCatching { Quality.valueOf(prefs.get("share_quality", Quality.DOCUMENT.name)) }.getOrDefault(Quality.DOCUMENT)
+    )
+        private set
+    var sourceId by mutableLongStateOf(0L)
+        private set
+    var sourceIsWindow by mutableStateOf(false)
+        private set
+    var sourceIndex by mutableIntStateOf(0)
+        private set
+    var sourceLabel by mutableStateOf("")
         private set
     private var previous = emptyList<ByteBuffer>()
     private var size = 0L
@@ -28,20 +38,41 @@ class Screen(private val factory: PeerConnectionFactory) {
         return try { picker.desktopSources } finally { picker.dispose() }
     }
 
-    fun quality(q: Quality) { profile = q; source.setFrameRate(q.fps) }
-    fun start(id: Long, window: Boolean) {
+    fun quality(q: Quality) {
+        profile = q
+        prefs.put("share_quality", q.name)
+        source.setFrameRate(q.fps)
+    }
+
+    fun start(id: Long, window: Boolean, label: String = "", index: Int = 0) {
         source.setSourceId(id, window)
         source.setMaxFrameSize(3840, 2160)
         source.setFrameRate(profile.fps)
         raw.addSink(sink)
-        try { source.start(); active = true } catch (e: Exception) { raw.removeSink(sink); throw e }
+        try {
+            source.start()
+            sourceId = id
+            sourceIsWindow = window
+            sourceIndex = index
+            sourceLabel = label
+            active = true
+        } catch (e: Exception) {
+            raw.removeSink(sink)
+            throw e
+        }
     }
+
     fun stop() {
         if (!active) return
         source.stop(); raw.removeSink(sink)
-        previous = emptyList(); active = false
+        previous = emptyList()
+        sourceId = 0L
+        sourceIsWindow = false
+        sourceLabel = ""
+        active = false
         viewers.values.forEach { it.select(null) }
     }
+
     fun add(id: String) = Output(factory, id).also { viewers[id] = it }
     fun remove(id: String) { viewers.remove(id)?.close() }
 
@@ -57,6 +88,7 @@ class Screen(private val factory: PeerConnectionFactory) {
         size = geometry
         return true
     }
+
     private val sink = VideoTrackSink { frame ->
         try {
             if (viewers.isEmpty()) return@VideoTrackSink
