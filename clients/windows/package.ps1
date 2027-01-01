@@ -19,6 +19,7 @@ try {
     $env:RUNMEET_SMOKE_RESULT = Join-Path $stage 'startup.txt'
     $proc = Start-Process "$image\RunMeet.exe" -ArgumentList '--smoke-test' -PassThru `
         -RedirectStandardOutput $log -RedirectStandardError $errLog
+    $null = $proc.Handle
     if (!$proc.WaitForExit(60000)) {
         $proc.Kill()
         Get-Content $errLog
