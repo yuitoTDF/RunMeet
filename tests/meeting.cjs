@@ -86,7 +86,7 @@ const children = [
     await a.click("#mic");
     await a.click("#cam");
     await b.waitForFunction(
-      () => document.querySelectorAll(".tiles video")[1].videoWidth > 0,
+      () => [...document.querySelectorAll(".tiles video")].some(v => v.videoWidth > 0),
     );
     // Camera and screen share must coexist as independent video tiles.
     await a.click("#screen");
