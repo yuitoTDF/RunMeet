@@ -72,7 +72,7 @@ const children = [
     }
     const [a, b] = pages;
     await a.waitForFunction(() => channels().length === 1);
-    assert.equal(await a.locator(".self.compact").count(), 2);
+    assert.equal(await a.locator(".self.compact").count(), 4);
     await b.waitForSelector(".hand-badge:not([hidden])");
     assert.match(await b.textContent("#hands"), /Ada/);
     assert.match(await a.textContent("#hand"), /放下手/);
