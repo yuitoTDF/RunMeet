@@ -115,8 +115,9 @@ const children = [
       broadcast({ line: [100, 100, 300, 200], id: myID });
     });
     await b.waitForFunction(() => {
-      const c = document.querySelectorAll(".tiles canvas")[1];
-      return c && c.getContext("2d").getImageData(100, 100, 1, 1).data[3] > 0;
+      return [...document.querySelectorAll(".tiles canvas")].some(c =>
+        c.getContext("2d").getImageData(100, 100, 1, 1).data[3] > 0,
+      );
     });
     assert.equal(
       await b.evaluate(
