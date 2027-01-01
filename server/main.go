@@ -281,7 +281,12 @@ func join(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if hostChanged {
-		broadcastRoom()
+		st := roomState()
+		for _, q := range peers {
+			if q != p {
+				q.send(st)
+			}
+		}
 	}
 	mu.Unlock()
 	go p.write()

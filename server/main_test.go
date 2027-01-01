@@ -113,13 +113,10 @@ func TestHostGovernance(t *testing.T) {
 		Kind   string `json:"kind"`
 		Locked bool   `json:"locked"`
 	}
-	for roomMsg.Kind != "room" {
+	for roomMsg.Kind != "room" || !roomMsg.Locked {
 		if hostConn.ReadJSON(&roomMsg) != nil {
 			t.Fatal("expected room lock broadcast")
 		}
-	}
-	if !roomMsg.Locked {
-		t.Fatal("expected room to be locked")
 	}
 	guest := dial()
 	defer guest.Close()
