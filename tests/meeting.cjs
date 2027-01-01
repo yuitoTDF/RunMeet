@@ -88,6 +88,20 @@ const children = [
     await b.waitForFunction(
       () => document.querySelectorAll(".tiles video")[1].videoWidth > 0,
     );
+    // Camera and screen share must coexist as independent video tiles.
+    await a.click("#screen");
+    await b.waitForFunction(() => {
+      const tiles = [...document.querySelectorAll(".self:not([hidden])")];
+      return tiles.length >= 3 && tiles.some((x) => x.classList.contains("present"));
+    });
+    assert.equal(await a.evaluate(() => tracks[1] !== null && tracks[2] !== null), true);
+    // Stopping screen share keeps the camera live; stopping camera is independent too.
+    await a.click("#screen");
+    await a.waitForFunction(() => tracks[1] !== null && tracks[2] === null);
+    await a.click("#cam");
+    await a.waitForFunction(() => tracks[1] === null && tracks[2] === null);
+    await a.click("#cam");
+    await a.waitForFunction(() => tracks[1] !== null);
     await a.fill("#chat", "hello");
     await a.click("#send");
     await b.getByText("Ada：hello").waitFor();

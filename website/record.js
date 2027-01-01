@@ -22,7 +22,7 @@ $("#record").onclick = async () => {
   for (const v of document.querySelectorAll(".tiles video"))
     v.srcObject.getAudioTracks().forEach(mixAudio);
   const paint = () => {
-    const tiles = [...document.querySelectorAll(".self")],
+    const tiles = [...document.querySelectorAll(".self:not([hidden])")],
       cols = Math.ceil(Math.sqrt(tiles.length)),
       w = 1280 / cols,
       h = 720 / Math.ceil(tiles.length / cols);

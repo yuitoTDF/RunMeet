@@ -743,7 +743,6 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
         private var isCaller = false
         private var lastIceRestartNs = 0L
         private val pending = mutableListOf<RTCIceCandidate>()
-        private var visibleIndex = -1
         private var remoteAudioTrack: AudioTrack? = null
         @Volatile private var lastRemoteSpeechNs = 0L
         @Volatile private var lastRemoteLevelUiNs = 0L
@@ -767,7 +766,11 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
 
         var avatar by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
             private set
-        var visible by mutableStateOf<VideoTrack?>(null)
+        var cameraTrack by mutableStateOf<VideoTrack?>(null)
+            private set
+        var screenTrack by mutableStateOf<VideoTrack?>(null)
+            private set
+        val visible get() = screenTrack ?: cameraTrack
         var microphone by mutableStateOf(false)
         var cameraOn by mutableStateOf(false)
         var sharing by mutableStateOf(false)
@@ -993,14 +996,14 @@ class Meeting(private val customFactory: (() -> PeerConnectionFactory)? = null) 
                 ink.receive(msg)
                 msg.optJSONArray("media")?.let {
                     microphone = it.optBoolean(0)
+                    val previous = visible
                     cameraOn = it.optBoolean(1)
-                    val index = if (it.optBoolean(2)) 2 else if (it.optBoolean(1)) 1 else -1
-                    if (visibleIndex != index) {
-                        ink.reset(id)
-                        visible = pc.transceivers.getOrNull(index)?.receiver?.track as? VideoTrack
-                        visibleIndex = if (visible == null) -1 else index
-                    }
-                    sharing = index == 2
+                    sharing = it.optBoolean(2)
+                    if (!cameraOn) cameraTrack = null
+                    else if (cameraTrack == null) cameraTrack = pc.transceivers.getOrNull(1)?.receiver?.track as? VideoTrack
+                    if (!sharing) screenTrack = null
+                    else if (screenTrack == null) screenTrack = pc.transceivers.getOrNull(2)?.receiver?.track as? VideoTrack
+                    if (previous !== visible) ink.reset(id)
                     sharingAudio = msg.optBoolean("systemAudio")
                     canCrop = sharing && msg.optBoolean("canCrop")
                     canControl = sharing && msg.optBoolean("canControl")

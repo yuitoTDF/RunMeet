@@ -468,11 +468,9 @@ fun main(args: Array<String>) = application {
             speaking = meeting.localSpeaking,
             sharingAudio = meeting.systemAudioActive,
             isHost = meeting.isHost,
-            handRaised = meeting.handRaised
-        ) {
-            if (share.active) Picture(share.previewTrack)
-            else Picture(meeting.video, rotation = meeting.rotation, mirrored = meeting.mirrored)
-        }
+            handRaised = meeting.handRaised,
+            screen = { Picture(share.previewTrack) }
+        ) { Picture(meeting.video, rotation = meeting.rotation, mirrored = meeting.mirrored) }
     ) + meeting.peers.values.map { p ->
         val controllingThis = meeting.controlRole == RemoteControlRole.CONTROLLING && meeting.controllingPeerId == p.id
         Person(
@@ -487,18 +485,15 @@ fun main(args: Array<String>) = application {
             isHost = meeting.policy.hostId == p.id,
             handRaised = p.handRaised,
             avatar = p.avatar,
-            canControl = p.canControl
-        ) {
-            p.visible?.let {
-                Picture(
-                    track = it,
-                    peer = p,
-                    rotation = meeting.rotation,
-                    mirrored = meeting.mirrored,
-                    controlling = controllingThis,
-                    onControlInput = { payload -> meeting.sendControlInput(p.id, payload) }
-                )
+            canControl = p.canControl,
+            screen = {
+                p.screenTrack?.let {
+                    Picture(track = it, peer = p, controlling = controllingThis,
+                        onControlInput = { payload -> meeting.sendControlInput(p.id, payload) })
+                }
             }
+        ) {
+            p.cameraTrack?.let { Picture(it, rotation = meeting.rotation, mirrored = meeting.mirrored) }
         }
     }
 

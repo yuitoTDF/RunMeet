@@ -6,6 +6,8 @@ let socket,
   ice,
   myID,
   me,
+  meCam,
+  meScreen,
   scanning,
   draw = false,
   hand = false,
@@ -245,7 +247,12 @@ $("#join").onclick = () => {
       $("#meetingTitle").textContent = m.title;
       $(".stage aside").prepend($(".avatar-picker"));
       me = tile(myID, name + " · 我", local, true);
+      meCam = tile(myID, name + " · 我（摄像头）", local, true);
+      meScreen = tile(myID, name + " · 我（共享）", local, true);
+      meCam.hidden = meScreen.hidden = true;
       showAvatar(me, avatar);
+      showAvatar(meCam, avatar);
+      showAvatar(meScreen, avatar);
       count();
       localStorage.nick = name;
       localStorage.rooms = JSON.stringify(
@@ -265,8 +272,7 @@ $("#join").onclick = () => {
       if (!p) return;
       chime(false);
       p.pc.close();
-      p.el.dispose();
-      p.el.remove();
+      for (const el of p.els || [p.el]) { el.dispose(); el.remove(); }
       peers.delete(m.id);
       count();
       return;
@@ -535,7 +541,7 @@ function setHand(raised) {
   b.classList.toggle("on", hand);
   b.setAttribute("aria-pressed", String(hand));
   b.textContent = hand ? "放下手" : "举手";
-  me.querySelector(".hand-badge").hidden = !hand;
+  for (const el of [me, meCam, meScreen]) el?.querySelector(".hand-badge") && (el.querySelector(".hand-badge").hidden = !hand);
   count();
   broadcast(state());
 }
@@ -547,9 +553,12 @@ function connect({ id, name }, caller) {
     }),
     stream = new MediaStream(),
     el = tile(id, name, stream, false),
+    camEl = tile(id + ":cam", name + "（摄像头）", stream, false),
+    screenEl = tile(id + ":screen", name + "（共享）", stream, false),
     dc = pc.createDataChannel("room", { negotiated: true, id: 0 });
   dc.binaryType = "arraybuffer";
-  const p = { pc, dc, name, el, queue: Promise.resolve() };
+  camEl.hidden = screenEl.hidden = true;
+  const p = { pc, dc, name, el, camEl, screenEl, els: [el, camEl, screenEl], queue: Promise.resolve() };
   peers.set(id, p);
   count();
   const send = (data) => socket.send(JSON.stringify({ to: id, data }));
@@ -565,14 +574,19 @@ function connect({ id, name }, caller) {
   const remote = [];
   function render() {
     const [mic, cam, screen] = p.media || [];
-    const visible = remote[screen ? 2 : 1];
-    for (const t of stream.getVideoTracks())
-      if (t !== visible || !(cam || screen)) stream.removeTrack(t);
-    if ((cam || screen) && visible) stream.addTrack(visible);
-    el.setSource(screen ? 2 : cam ? 1 : 0);
-    el.querySelector(".hand-badge").hidden = !p.hand;
-    el.querySelector("span").textContent =
-      name + (!mic ? " · 静音" : "") + (p.recording ? " · 录制中" : "");
+    const camTrack = remote[1], screenTrack = remote[2];
+    const title = name + (!mic ? " · 静音" : "") + (p.recording ? " · 录制中" : "");
+    const visible = screen || cam ? null : el;
+    el.hidden = !!visible;
+    camEl.hidden = !cam;
+    screenEl.hidden = !screen;
+    for (const [x, track, source] of [[el, null, 0], [camEl, camTrack, 1], [screenEl, screenTrack, 2]]) {
+      x.setSource(source);
+      if (track) x.querySelector("video").srcObject = new MediaStream([track]);
+      else if (x === el) x.querySelector("video").srcObject = stream;
+      x.querySelector(".hand-badge").hidden = !p.hand;
+      x.querySelector("span").textContent = title;
+    }
   }
   pc.ontrack = (e) => {
     const i = pc.getTransceivers().indexOf(e.transceiver);
@@ -720,7 +734,14 @@ async function setTrack(i, t) {
   local.getTracks().forEach((x) => local.removeTrack(x));
   for (const x of [tracks[0], tracks[2] || tracks[1]]) if (x) local.addTrack(x);
   if (!i && t) mixAudio(t);
-  me.setSource(tracks[2] ? 2 : tracks[1] ? 1 : 0);
+  for (const x of [me, meCam, meScreen]) x.hidden = false;
+  me.hidden = !!(tracks[1] || tracks[2]);
+  meCam.hidden = !tracks[1];
+  meScreen.hidden = !tracks[2];
+  me.setSource(0); meCam.setSource(1); meScreen.setSource(2);
+  me.querySelector("video").srcObject = new MediaStream(tracks[0] ? [tracks[0]] : []);
+  meCam.querySelector("video").srcObject = new MediaStream(tracks[1] ? [tracks[1]] : []);
+  meScreen.querySelector("video").srcObject = new MediaStream(tracks[2] ? [tracks[2]] : []);
   const b = $(["#mic", "#cam", "#screen"][i]);
   b.classList.toggle("on", !!t);
   b.textContent = (
@@ -771,9 +792,9 @@ function leave(msg) {
   if (hand) setHand(false);
   chimeAudio?.close();
   socket.close();
-  me.dispose();
+  for (const el of [me, meCam, meScreen]) el?.dispose();
   for (const p of peers.values()) {
-    p.el.dispose();
+    for (const el of p.els || [p.el]) el.dispose();
     p.pc.close();
   }
   tracks.forEach((t) => t?.stop());

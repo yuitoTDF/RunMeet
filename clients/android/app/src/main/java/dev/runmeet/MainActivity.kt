@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
 import android.os.Bundle
@@ -84,7 +85,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var factory: PeerConnectionFactory
     private var mic by mutableStateOf(false)
     private var cam by mutableStateOf(false)
+    private var sharing by mutableStateOf(false)
     private var audio: AudioTrack? = null
+    private var screen: VideoTrack? = null
+    private var screenCapture: ScreenCapturerAndroid? = null
+    private var screenSource: VideoSource? = null
+    private var screenHelper: SurfaceTextureHelper? = null
+    private val projection = registerForActivityResult(StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) startScreen(result.data!!)
+        else status = "未获得屏幕共享授权"
+    }
     private var video: VideoTrack? = null
     private var capture: CameraVideoCapturer? = null
     private var helper: SurfaceTextureHelper? = null
@@ -222,7 +232,12 @@ class MainActivity : ComponentActivity() {
                         val room = remember { RoomState() }
                         BackHandler { room.back() }
                         val people = listOf(
-                            Person("self", "${nick.trim()}（我）", mic, cam, isHost = isHost, handRaised = handRaised, avatar = avatar) { Picture(video) }
+                            Person(
+                                id = "self", name = "${nick.trim()}（我）", mic = mic, camera = cam,
+                                sharing = sharing, isHost = isHost, handRaised = handRaised, avatar = avatar,
+                                screen = screen?.let { track -> { SharedScreen(track, egl.eglBaseContext, false, {}) } },
+                                picture = { Picture(video) }
+                            )
                         ) + peers.values.map { link ->
                             val controllingThis = controlRole == RemoteControlRole.CONTROLLING && controllingPeerId == link.id
                             Person(
@@ -263,6 +278,8 @@ class MainActivity : ComponentActivity() {
                             toggleCam = camera,
                             send = { text -> broadcast(JSONObject().put("text", text)); messages.add(ChatMessage(null, text)) },
                             leave = { leave("") },
+                            share = { if (sharing) stopScreen() else requestScreen() },
+                            sharing = sharing,
                             policy = policy,
                             isHost = isHost,
                             handRaised = handRaised,
@@ -321,6 +338,34 @@ class MainActivity : ComponentActivity() {
         peers.values.forEach { it.attach() }; broadcast(state())
     }
 
+    private fun requestScreen() {
+        if (policy.hostOnlyShare && !isHost) { status = "主持人已限制仅主持人共享"; return }
+        projection.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+    }
+
+    private fun startScreen(permission: Intent) {
+        runCatching {
+            startService(Intent(this, ProjectionService::class.java))
+            screenSource = factory.createVideoSource(true)
+            screenHelper = SurfaceTextureHelper.create("screen", egl.eglBaseContext)
+            screenCapture = ScreenCapturerAndroid(permission, object : android.media.projection.MediaProjection.Callback() {
+                override fun onStop() { handler.post { stopScreen() } }
+            })
+            screenCapture!!.initialize(screenHelper, applicationContext, screenSource!!.capturerObserver)
+            screen = factory.createVideoTrack("screen", screenSource)
+            screenCapture!!.startCapture(1280, 720, 15)
+            sharing = true; peers.values.forEach { it.attach() }; broadcast(state())
+        }.onFailure { status = "无法开始屏幕共享"; stopScreen() }
+    }
+
+    private fun stopScreen() {
+        if (!sharing && screenCapture == null) return
+        runCatching { screenCapture?.stopCapture() }; screenCapture?.dispose(); screenCapture = null
+        screen?.dispose(); screen = null; screenSource?.dispose(); screenSource = null; screenHelper?.dispose(); screenHelper = null
+        sharing = false; peers.values.forEach { it.attach() }; broadcast(state())
+        stopService(Intent(this, ProjectionService::class.java))
+    }
+
     private fun hostAction(action: String, target: String, value: Boolean) {
         if (!isHost) return
         socket?.send(JSONObject().put("action", action).put("target", target).put("value", value).toString())
@@ -348,7 +393,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun state() = JSONObject().put("media", JSONArray(listOf(mic, cam, false))).put("hand", handRaised)
+    private fun state() = JSONObject()
+        .put("media", JSONArray(listOf(mic, cam, sharing)))
+        .put("canCrop", sharing)
+        .put("canControl", sharing)
+        .put("hand", handRaised)
     private fun broadcast(json: JSONObject) = peers.values.forEach { it.send(json) }
 
     private fun joinRoom(adminKey: String? = null) {
@@ -458,11 +507,12 @@ class MainActivity : ComponentActivity() {
             if (channels.isEmpty()) channels = pc.transceivers.take(3)
             channels.forEachIndexed { i, t ->
                 t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
-                if (i < 2) {
+                if (i < 3) {
                     if (i == 0) {
                         t.sender.setTrack(audio?.takeIf { mic }, false)
                         pc.setAudioRecording(mic)
-                    } else t.sender.setTrack(video?.takeIf { cam }, false)
+                    } else if (i == 1) t.sender.setTrack(video?.takeIf { cam }, false)
+                    else t.sender.setTrack(screen?.takeIf { sharing }, false)
                 }
             }
         }
@@ -570,6 +620,7 @@ class MainActivity : ComponentActivity() {
             saveHistory(listOf(rec) + history.filterNot { it.id == rec.id })
         }
         connecting = false
+        stopScreen()
         ink.clearLocal()
         socket?.cancel(); socket = null; peers.values.forEach { it.setAudioRecording(false); it.close() }; peers.clear(); messages.clear()
         if (cam) capture?.stopCapture(); cam = false; mic = false; handRaised = false

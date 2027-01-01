@@ -37,6 +37,7 @@ internal class Person(
     val handRaised: Boolean = false,
     val canControl: Boolean = false,
     val avatar: ImageBitmap? = null,
+    val screen: (@Composable () -> Unit)? = null,
     val picture: @Composable () -> Unit
 )
 
@@ -424,14 +425,20 @@ internal class RoomState {
             }
         }
         key(focus.id) {
-            if (focus.sharing) Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) {
-                CompositionLocalProvider(LocalInk provides ink, LocalInkTarget provides focus.id) { focus.picture() }
+            if (focus.sharing) Row(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    CompositionLocalProvider(LocalInk provides ink, LocalInkTarget provides focus.id) { focus.screen?.invoke() }
+                }
+                // In landscape the participant strip is hidden. Keep the camera off the shared pixels.
+                if (short && !immersive && focus.camera) {
+                    Tile(Modifier.fillMaxWidth(.2f).fillMaxHeight(), focus, people.indexOf(focus), ink, small = true)
+                }
             }
             else Tile(Modifier.fillMaxWidth().weight(1f), focus, people.indexOf(focus), ink, select = if (isSpotlight) null else ({ state.pinned = null }))
         }
-        if (!immersive && !short && people.size > 1) {
+        if (!immersive && !short && (people.size > 1 || (focus.sharing && focus.camera))) {
             Row(Modifier.fillMaxWidth().height(84.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                people.filter { it != focus }.forEach { p -> key(p.id) {
+                people.filter { it != focus || (it.sharing && it.camera) }.sortedByDescending { it == focus }.forEach { p -> key(p.id) {
                     if (!p.camera && !p.sharing) AudioAvatar(p, people.indexOf(p))
                     else Tile(Modifier.width(138.dp).fillMaxHeight(), p, people.indexOf(p), ink, small = true, select = {
                         if (p.sharing) { state.activeShareId = p.id; state.pinned = null }
@@ -451,7 +458,8 @@ internal class RoomState {
         .then(if (person.speaking) Modifier.border(2.dp, Mint, shape) else Modifier)
         .then(if (select != null && !ink.drawing) Modifier.clickable(onClick = select) else Modifier), contentAlignment = Alignment.Center) {
         val tiny = small || maxHeight < 140.dp
-        if (person.sharing) Symbol(Mark.Monitor, Lilac, 32.dp)
+        if (person.sharing && person.camera) person.picture() // Ink belongs to the screen while sharing.
+        else if (person.sharing) Symbol(Mark.Monitor, Lilac, 32.dp)
         else if (person.camera) CompositionLocalProvider(LocalInk provides ink, LocalInkTarget provides person.id) { person.picture() }
 
         Row(Modifier.align(Alignment.BottomStart).padding(if (tiny) 5.dp else 12.dp).background(Night.copy(.74f), RoundedCornerShape(9.dp))
