@@ -92,8 +92,37 @@ $("#camera").onclick = async () => {
     notice(e.message);
   }
 };
+function showCertHelper(host) {
+  const card = $("#certHelper");
+  if (!card || !host) return;
+  const url = "https://" + host + "/";
+  $("#certOpen").href = url;
+  $("#certOpen").textContent = "打开 " + url + " 去信任证书 ↗";
+  card.dataset.url = url;
+  card.hidden = false;
+}
+function hideCertHelper() {
+  const card = $("#certHelper");
+  if (card) card.hidden = true;
+}
+$("#certRetry")?.addEventListener("click", () => {
+  hideCertHelper();
+  $("#join").click();
+});
+$("#certCopy")?.addEventListener("click", async () => {
+  const url = $("#certHelper")?.dataset.url;
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    $("#certCopy").textContent = "已复制";
+    setTimeout(() => ($("#certCopy").textContent = "复制地址"), 1500);
+  } catch {
+    notice("请长按上方按钮复制地址");
+  }
+});
 $("#join").onclick = () => {
   stopScan();
+  hideCertHelper();
   const invite = $("#invite").value.trim(),
     name = $("#name").value.trim();
   if (!name || !invite) return notice("请输入名字和邀请");
@@ -104,9 +133,12 @@ $("#join").onclick = () => {
  socket=new WebSocket('wss://'+url.host+'/join');
  socket.onopen=()=>socket.send(JSON.stringify({name,token:url.pathname.slice(1)}));
   let error = "";
+  let opened = false;
+  socket.addEventListener("open", () => { opened = true; });
   socket.onclose = () => {
     if (myID) return leave("会议已结束或连接中断");
     notice(error || "连接失败或邀请已失效，请核对服务器证书和地址");
+    if (!error && !opened) showCertHelper(url.host);
     $("#join").disabled = false;
   };
   socket.onmessage = (e) => {
@@ -164,13 +196,128 @@ function tile(id, name, stream, self) {
   const el = document.createElement("div");
   el.className = "self";
   el.innerHTML =
-    '<video autoplay playsinline></video><canvas width="1280" height="720"></canvas><span></span>';
+    '<video autoplay playsinline></video><canvas width="1280" height="720"></canvas><span></span><div class="zoom-bar"><button type="button" data-z="-">−</button><button type="button" data-z="0">100%</button><button type="button" data-z="+">+</button></div>';
   $("#tiles").append(el);
   el.querySelector("span").textContent = name;
   const v = el.querySelector("video");
   v.muted = self;
   v.srcObject = stream;
   const c = el.querySelector("canvas");
+  const zReset = el.querySelector('[data-z="0"]');
+  const zoom = { s: 1, x: 0, y: 0, timer: null };
+  function syncRoi() {
+    const p = peers.get(id);
+    if (!p?.canCrop || p.dc?.readyState !== "open") return;
+    clearTimeout(zoom.timer);
+    zoom.timer = setTimeout(() => {
+      if (zoom.s <= 1.01) {
+        p.dc.send(JSON.stringify({ roi: null }));
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const side = 1 / zoom.s;
+      const left = Math.max(0, Math.min(1 - side, -zoom.x / (r.width * zoom.s)));
+      const top = Math.max(0, Math.min(1 - side, -zoom.y / (r.height * zoom.s)));
+      p.dc.send(JSON.stringify({ roi: [left, top, side, side] }));
+    }, 180);
+  }
+  function applyZoom(s, fx = 0.5, fy = 0.5) {
+    const next = Math.max(1, Math.min(6, s));
+    const r = el.getBoundingClientRect();
+    if (next <= 1.01) {
+      zoom.s = 1;
+      zoom.x = 0;
+      zoom.y = 0;
+    } else if (r.width && r.height) {
+      const ratio = next / zoom.s;
+      zoom.x = fx * r.width - (fx * r.width - zoom.x) * ratio;
+      zoom.y = fy * r.height - (fy * r.height - zoom.y) * ratio;
+      zoom.s = next;
+      clampPan(r);
+    } else {
+      zoom.s = next;
+    }
+    const tf = zoom.s === 1 ? "" : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    v.style.transformOrigin = "0 0";
+    v.style.transform = tf;
+    el.classList.toggle("zoomed", zoom.s > 1);
+    zReset.textContent = Math.round(zoom.s * 100) + "%";
+    syncRoi();
+  }
+  function clampPan(r) {
+    const minX = r.width * (1 - zoom.s);
+    const minY = r.height * (1 - zoom.s);
+    zoom.x = Math.max(minX, Math.min(0, zoom.x));
+    zoom.y = Math.max(minY, Math.min(0, zoom.y));
+  }
+  el.querySelector(".zoom-bar").onclick = (e) => {
+    const z = e.target.dataset?.z;
+    if (!z) return;
+    e.stopPropagation();
+    if (z === "0") applyZoom(1);
+    else if (z === "+") applyZoom(zoom.s * 1.35);
+    else if (z === "-") applyZoom(zoom.s / 1.35);
+  };
+  el.addEventListener("wheel", (e) => {
+    if (draw) return;
+    if (e.deltaY > 0 && zoom.s <= 1) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    const fx = r.width ? (e.clientX - r.left) / r.width : 0.5;
+    const fy = r.height ? (e.clientY - r.top) / r.height : 0.5;
+    applyZoom(zoom.s * (e.deltaY < 0 ? 1.18 : 1 / 1.18), fx, fy);
+  }, { passive: false });
+  el.addEventListener("dblclick", (e) => {
+    if (draw || e.target.closest(".zoom-bar")) return;
+    const r = el.getBoundingClientRect();
+    const fx = r.width ? (e.clientX - r.left) / r.width : 0.5;
+    const fy = r.height ? (e.clientY - r.top) / r.height : 0.5;
+    applyZoom(zoom.s > 1 ? 1 : 2.2, fx, fy);
+  });
+  let panStart = null;
+  let pinchDist = 0;
+  el.addEventListener("pointerdown", (e) => {
+    if (draw || zoom.s <= 1 || e.target.closest(".zoom-bar")) return;
+    panStart = { id: e.pointerId, x: e.clientX, y: e.clientY, ox: zoom.x, oy: zoom.y };
+    el.setPointerCapture?.(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!panStart || e.pointerId !== panStart.id) return;
+    const r = el.getBoundingClientRect();
+    zoom.x = panStart.ox + (e.clientX - panStart.x);
+    zoom.y = panStart.oy + (e.clientY - panStart.y);
+    clampPan(r);
+    v.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    syncRoi();
+  });
+  const endPan = () => { panStart = null; };
+  el.addEventListener("pointerup", endPan);
+  el.addEventListener("pointercancel", endPan);
+  el.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2) {
+      pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY,
+      );
+    }
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (draw || e.touches.length !== 2 || !pinchDist) return;
+    e.preventDefault();
+    const d = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY,
+    );
+    const r = el.getBoundingClientRect();
+    const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const fx = r.width ? (cx - r.left) / r.width : 0.5;
+    const fy = r.height ? (cy - r.top) / r.height : 0.5;
+    applyZoom(zoom.s * (d / pinchDist), fx, fy);
+    pinchDist = d;
+  }, { passive: false });
+  el.addEventListener("touchend", () => { pinchDist = 0; });
   let last;
   c.onpointerdown = (e) => {
     c.setPointerCapture(e.pointerId);
@@ -338,6 +485,7 @@ function receive(p, data, render) {
   else if (m.media) {
     p.media = m.media;
     p.recording = m.recording;
+    p.canCrop = !!m.canCrop;
     render();
   } else if (m.line) stroke(m.id === myID ? me : peers.get(m.id)?.el, m.line);
   else if (m.clear) clearInk();
@@ -483,6 +631,9 @@ if (location.hostname === "runmeet.stream") {
   $("#connect > p").textContent =
     "直接连接会议服务器。网页入会需要浏览器信任的 IP 证书，自签名服务器请使用客户端。";
 }
-field.oninput = refreshInvite;
+field.oninput = () => {
+  hideCertHelper();
+  refreshInvite();
+};
 window.addEventListener("hashchange", fromLink);
 fromLink();

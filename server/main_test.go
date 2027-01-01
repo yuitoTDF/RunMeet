@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"github.com/gorilla/websocket"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,5 +137,35 @@ func TestHostGovernance(t *testing.T) {
 	mu.Unlock()
 	if active {
 		t.Fatal("expected end_meeting to close meeting")
+	}
+}
+
+func TestVersionAndHTTPRedirect(t *testing.T) {
+	m := handler()
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, httptest.NewRequest("GET", "/version", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"version"`) {
+		t.Fatalf("unexpected /version response: %d %s", w.Code, w.Body.String())
+	}
+
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rl := newRedirectListener(raw)
+	defer rl.Close()
+
+	conn, err := net.DialTimeout("tcp", raw.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = conn.Write([]byte("GET /demo?x=1 HTTP/1.1\r\nHost: 127.0.0.1:8443\r\n\r\n"))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 307 || resp.Header.Get("Location") != "https://127.0.0.1:8443/demo?x=1" {
+		t.Fatalf("expected 307 redirect to https, got %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }

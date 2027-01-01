@@ -426,3 +426,113 @@ summary {
   font-weight: 600;
   margin-bottom: 8px;
 }
+.cert-card {
+  margin-top: 14px;
+  padding: 16px;
+  text-align: left;
+  background: linear-gradient(180deg, #fffaf0 0%, #fff 100%);
+  border: 1px solid #f2cf8d;
+  border-radius: 18px;
+  box-shadow: 0 6px 20px rgba(180, 118, 22, 0.08);
+}
+.cert-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cert-icon {
+  font-size: 22px;
+  line-height: 1.2;
+}
+.cert-head strong {
+  display: block;
+  font-size: 15px;
+  color: #1c2035;
+}
+.cert-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #63697f;
+}
+.cert-steps {
+  margin: 12px 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #30354a;
+}
+.cert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cert-primary {
+  flex: 1 1 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #5749da;
+  color: #fff;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cert-retry {
+  flex: 1 1 140px;
+  background: #e6f9f1 !important;
+  color: #126149 !important;
+}
+.cert-copy {
+  flex: 0 1 auto;
+  background: #f1f2f9 !important;
+  color: #3c425c !important;
+}
+.cert-tip {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #6c7288;
+}
+.self.zoomed {
+  cursor: grab;
+}
+.self.zoomed:active {
+  cursor: grabbing;
+}
+.zoom-bar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 99px;
+  background: rgba(16, 18, 28, 0.72);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.self:hover .zoom-bar,
+.self.zoomed .zoom-bar,
+.self.present .zoom-bar {
+  opacity: 1;
+}
+.zoom-bar button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.zoom-bar button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
