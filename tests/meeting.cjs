@@ -68,16 +68,21 @@ const children = [
       await p.waitForFunction(() => document.querySelector("#invite").value);
       await p.click("#join");
       await p.waitForSelector("#meeting");
+      if (name === "Ada") await p.click("#hand"); // Raised before Bob joins.
     }
     const [a, b] = pages;
     await a.waitForFunction(() => channels().length === 1);
     assert.equal(await a.locator(".self.compact").count(), 2);
-    await a.click("#hand");
     await b.waitForSelector(".hand-badge:not([hidden])");
+    assert.match(await b.textContent("#hands"), /Ada/);
     assert.match(await a.textContent("#hand"), /放下手/);
     assert.equal(await b.locator(".hand-badge:not([hidden])").count(), 1);
     await a.click("#hand");
     await b.waitForFunction(() => document.querySelectorAll(".hand-badge:not([hidden])").length === 0);
+    await b.click("#hand");
+    await a.waitForSelector(".hand-badge:not([hidden])");
+    await b.click("#hand");
+    await a.waitForFunction(() => !document.querySelector("#hands").textContent);
     await a.click("#mic");
     await a.click("#cam");
     await b.waitForFunction(
