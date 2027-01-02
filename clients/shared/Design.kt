@@ -63,7 +63,19 @@ internal enum class Mark(data: String) {
     Expand("M3 9V4h5 M16 4h5v5 M3 15v5h5 M16 20h5v-5"),
     Collapse("M8 4v5H3 M16 4v5h5 M8 20v-5H3 M16 20v-5h5"),
     Grid("M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z"),
-    Flip("M20 7h-9a6 6 0 0 0 -6 6 M20 7l-3 -3 M20 7l-3 3 M4 17h9a6 6 0 0 0 6 -6 M4 17l3 -3 M4 17l3 3");
+    Flip("M20 7h-9a6 6 0 0 0 -6 6 M20 7l-3 -3 M20 7l-3 3 M4 17h9a6 6 0 0 0 6 -6 M4 17l3 -3 M4 17l3 3"),
+    Volume("M11 5L6 9H2v6h4l5 4V5Z M15.5 8.5a5 5 0 0 1 0 7 M18.5 5.5a9 9 0 0 1 0 13"),
+    MutedVolume("M11 5L6 9H2v6h4l5 4V5Z M22 9l-6 6 M16 9l6 6"),
+    Tune("M4 6h16 M4 12h16 M4 18h16 M9 3v6 M15 9v6 M11 15v6"),
+    Copy("M9 9h11v11H9Z M5 15H4V4h11v1"),
+    Refresh("M20 11a8 8 0 1 0 2 5.3 M20 4v7h-7"),
+    Plus("M12 5v14 M5 12h14"),
+    Server("M4 5h16v5H4Z M4 14h16v5H4Z M8 7.5h.1 M8 16.5h.1"),
+    History("M12 8v5l3 2 M4 12a8 8 0 1 0 2.3 -5.6 L4 9 M4 4v5h5"),
+    Hand("M8 13V5a1.5 1.5 0 0 1 3 0v5 M11 10V4a1.5 1.5 0 0 1 3 0v6 M14 10V5.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1 -6 6h-1a6 6 0 0 1 -5.2 -3L3 13.5a1.5 1.5 0 0 1 2.4 -1.8L8 14"),
+    Lock("M6 11h12v9H6Z M8 11V7a4 4 0 0 1 8 0v4"),
+    Cursor("M5 3l14 9 -6 1.5L10 20Z"),
+    Trash("M4 7h16 M9 7V4h6v3 M7 7l1 13h8l1 -13");
 
     val path = PathParser().parsePathString(data).toPath()
 }

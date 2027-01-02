@@ -24,8 +24,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 
-internal class Person(val id: String, val name: String, val mic: Boolean, val camera: Boolean,
-    val sharing: Boolean = false, val recording: Boolean = false, val picture: @Composable () -> Unit)
+internal class Person(
+    val id: String,
+    val name: String,
+    val mic: Boolean,
+    val camera: Boolean,
+    val sharing: Boolean = false,
+    val recording: Boolean = false,
+    val speaking: Boolean = false,
+    val sharingAudio: Boolean = false,
+    val isHost: Boolean = false,
+    val handRaised: Boolean = false,
+    val canControl: Boolean = false,
+    val picture: @Composable () -> Unit
+)
 
 data class ChatMessage(val sender: String?, val text: String)
 
@@ -35,6 +47,7 @@ internal class RoomState {
     val start = System.nanoTime()
     var drawer by mutableStateOf<Drawer?>(null)
     var pinned by mutableStateOf<String?>(null)
+    var activeShareId by mutableStateOf<String?>(null)
     var expanded by mutableStateOf(false)
     var layout by mutableStateOf(LayoutMode.Focus)
     var toolbarCollapsed by mutableStateOf(false)
@@ -68,14 +81,54 @@ internal class RoomState {
     }
 }
 
-@Composable internal fun Room(state: RoomState, title: String, people: List<Person>, messages: List<ChatMessage>,
-    status: String, dismiss: () -> Unit, toggleMic: () -> Unit, toggleCam: () -> Unit,
-    send: (String) -> Unit, leave: () -> Unit, share: (() -> Unit)? = null,
-    invite: (() -> Unit)? = null, sharing: Boolean = false, switchCam: (() -> Unit)? = null, quality: @Composable () -> Unit = {}) {
+@Composable internal fun Room(
+    state: RoomState,
+    title: String,
+    people: List<Person>,
+    messages: List<ChatMessage>,
+    status: String,
+    dismiss: () -> Unit,
+    toggleMic: () -> Unit,
+    toggleCam: () -> Unit,
+    send: (String) -> Unit,
+    leave: () -> Unit,
+    share: (() -> Unit)? = null,
+    invite: (() -> Unit)? = null,
+    sharing: Boolean = false,
+    switchCam: (() -> Unit)? = null,
+    quality: @Composable () -> Unit = {},
+    headerExtra: @Composable () -> Unit = {},
+    shareBannerText: String = "你正在共享屏幕",
+    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
+    policy: RoomPolicy = RoomPolicy(),
+    isHost: Boolean = false,
+    handRaised: Boolean = false,
+    onToggleHand: (() -> Unit)? = null,
+    onHostAction: ((action: String, targetId: String, value: Boolean) -> Unit)? = null,
+    controlRole: RemoteControlRole = RemoteControlRole.NONE,
+    controllingPeerId: String? = null,
+    incomingControlRequest: Pair<String, String>? = null,
+    activeControllerName: String? = null,
+    onRequestControl: ((String) -> Unit)? = null,
+    onStopControl: ((String) -> Unit)? = null,
+    onRespondControl: ((peerId: String, allow: Boolean) -> Unit)? = null,
+    onRevokeControl: (() -> Unit)? = null
+) {
     val me = people.first()
-    val presented = people.firstOrNull { it.sharing }
-    val focus = if (state.layout == LayoutMode.Grid) null else people.find { it.id == state.pinned } ?: presented
-    LaunchedEffect(presented?.id) { state.pinned = null; state.expanded = false }
+    val sharers = people.filter { it.sharing }
+    val spotlight = people.find { it.id == policy.spotlightId && policy.spotlightId.isNotEmpty() }
+    val activeShare = sharers.find { it.id == state.activeShareId } ?: sharers.firstOrNull()
+    val focus = if (state.layout == LayoutMode.Grid) null else spotlight ?: people.find { it.id == state.pinned } ?: activeShare
+
+    LaunchedEffect(sharers.map { it.id }) {
+        if (sharers.isEmpty()) {
+            state.activeShareId = null
+        } else if (state.activeShareId == null || sharers.none { it.id == state.activeShareId }) {
+            state.activeShareId = sharers.first().id
+            state.pinned = null
+            state.expanded = false
+        }
+    }
     LaunchedEffect(people.map { it.id }) {
         if (state.pinned != null && people.none { it.id == state.pinned }) {
             state.pinned = null; state.expanded = false
@@ -84,7 +137,10 @@ internal class RoomState {
     val drawer = state.drawer
     LaunchedEffect(messages.size, drawer) { if (drawer == Drawer.Chat) state.read = messages.size }
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent {
-        if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) { state.back(); true } else false
+        if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
+            if (activeControllerName != null && onRevokeControl != null) { onRevokeControl(); true }
+            else { state.back(); true }
+        } else onKeyEvent?.invoke(it) == true
     }) {
         val wide = maxWidth >= 860.dp
         val short = maxHeight < 480.dp
@@ -93,14 +149,22 @@ internal class RoomState {
         Column(Modifier.fillMaxSize().padding(horizontal = if (immersive) 0.dp else pad)) {
             if (!immersive) {
                 Row(Modifier.fillMaxWidth().height(if (short) 48.dp else if (wide) 76.dp else 60.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (wide) {
                         Brand(true)
                         VerticalDivider(Modifier.height(22.dp), color = Color.White.copy(.16f))
                     }
                     Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = if (wide) 19.sp else 17.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (policy.locked) {
+                        Row(Modifier.background(Color(0xFF3A2D54), CircleShape).padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Symbol(Mark.Lock, Lilac, 13.dp)
+                            Text("已锁定", color = Lilac, fontSize = 12.sp)
+                        }
+                    }
                     if (people.any { it.recording }) Text("录制中", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    headerExtra()
                     Duration(state.start)
                     if (invite != null) TextButton(invite) { Text("分享邀请", color = Mint) }
                     TextButton({ state.layout = when (state.layout) { LayoutMode.Focus -> LayoutMode.Grid; LayoutMode.Grid -> LayoutMode.Split; LayoutMode.Split -> LayoutMode.Focus } }) {
@@ -108,26 +172,81 @@ internal class RoomState {
                     }
                     if (focus != null) SmallAction(Mark.Expand, "专注查看") { state.expanded = true; state.drawer = null }
                 }
-                if (sharing || status.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(if (status.isEmpty()) Color(0xFF163B39) else Color(0xFF512935),
+                if (status.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Color(0xFF512935),
                         RoundedCornerShape(12.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (status.isEmpty()) { Symbol(Mark.Monitor, Mint); Spacer(Modifier.width(10.dp)) }
-                        Text(status.ifEmpty { "你正在共享屏幕" }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (status.isNotEmpty()) SmallAction(Mark.Close, "关闭提示", dismiss) else quality()
+                        Text(status, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        SmallAction(Mark.Close, "关闭提示", dismiss)
+                    }
+                }
+                if (incomingControlRequest != null && onRespondControl != null) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Color(0xFF2F2859),
+                        RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Symbol(Mark.Cursor, Lilac, 18.dp)
+                        Text("${incomingControlRequest.second} 请求远程控制你的共享画面", Modifier.weight(1f), fontSize = 13.sp)
+                        Button(
+                            onClick = { onRespondControl(incomingControlRequest.first, true) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) { Text("允许控制", fontSize = 12.sp) }
+                        TextButton(onClick = { onRespondControl(incomingControlRequest.first, false) }) {
+                            Text("拒绝", color = Dim, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (activeControllerName != null && onRevokeControl != null) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Color(0xFF4C331A),
+                        RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Symbol(Mark.Cursor, Color(0xFFFFC861), 18.dp)
+                        Text("$activeControllerName 正在远程控制你的共享画面（按 Esc 可随时收回）", Modifier.weight(1f), fontSize = 13.sp)
+                        Button(
+                            onClick = onRevokeControl,
+                            colors = ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) { Text("收回控制", fontSize = 12.sp) }
+                    }
+                }
+                if (sharing) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Color(0xFF163B39),
+                        RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Symbol(Mark.Monitor, Mint); Spacer(Modifier.width(10.dp))
+                        Text(shareBannerText, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        quality()
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (focus == null) Gallery(people) { state.pinned = it }
-                    else FocusStage(people, focus, state, short, immersive)
+                    else FocusStage(
+                        people = people,
+                        sharers = sharers,
+                        focus = focus,
+                        isSpotlight = spotlight?.id == focus.id,
+                        state = state,
+                        short = short,
+                        immersive = immersive,
+                        controlRole = controlRole,
+                        controllingPeerId = controllingPeerId,
+                        onRequestControl = onRequestControl,
+                        onStopControl = onStopControl
+                    )
                     if (immersive) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Night.copy(.72f), CircleShape)) {
                         SmallAction(Mark.Collapse, "退出专注查看") { state.expanded = false }
                     }
                 }
-                if (drawer != null && wide) SidePanel(Modifier.width(314.dp).fillMaxHeight(), drawer, state, people, messages, send)
+                if (drawer != null && wide) SidePanel(
+                    Modifier.width(326.dp).fillMaxHeight(),
+                    drawer, state, people, messages, send, policy, isHost, onHostAction
+                )
             }
-            if (!immersive && !state.toolbarCollapsed) Dock(me, people.size, state, toggleMic, toggleCam, share, invite, sharing, messages.size > state.read, wide, short, switchCam)
+            if (!immersive && !state.toolbarCollapsed) Dock(
+                me, people.size, state, toggleMic, toggleCam, share, invite, sharing,
+                messages.size > state.read, wide, short, switchCam, handRaised, onToggleHand,
+                shareBlocked = policy.hostOnlyShare && !isHost && !sharing
+            )
             if (!immersive && state.toolbarCollapsed) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextButton({ state.toolbarCollapsed = false }) { Text("展开工具栏", color = Mint) }
@@ -136,14 +255,29 @@ internal class RoomState {
         }
         if (drawer != null && !wide) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(.48f)).clickable { state.drawer = null })
-            SidePanel(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (short) 1f else .78f),
-                drawer, state, people, messages, send)
+            SidePanel(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(if (short) 1f else .78f),
+                drawer, state, people, messages, send, policy, isHost, onHostAction
+            )
         }
     }
-    if (state.confirmLeave) AlertDialog(onDismissRequest = { state.confirmLeave = false },
-        title = { Text("离开会议？") }, text = { Text(if (sharing) "离开后将停止共享屏幕。" else "其他成员可以继续开会。") },
-        confirmButton = { Button(leave, colors = ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White)) { Text("离开会议") } },
-        dismissButton = { TextButton({ state.confirmLeave = false }) { Text("返回会议") } })
+    if (state.confirmLeave) AlertDialog(
+        onDismissRequest = { state.confirmLeave = false },
+        title = { Text("离开会议？") },
+        text = { Text(if (sharing) "离开后将停止共享屏幕。" else "其他成员可以继续开会。") },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isHost && onHostAction != null) {
+                    OutlinedButton(onClick = {
+                        state.confirmLeave = false
+                        onHostAction("end_meeting", "", true)
+                    }) { Text("全员结束", color = Danger) }
+                }
+                Button(leave, colors = ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Color.White)) { Text("离开会议") }
+            }
+        },
+        dismissButton = { TextButton({ state.confirmLeave = false }) { Text("返回会议") } }
+    )
 }
 
 @Composable private fun Gallery(people: List<Person>, pin: (String) -> Unit) {
@@ -166,22 +300,94 @@ internal class RoomState {
     }
 }
 
-@Composable private fun FocusStage(people: List<Person>, focus: Person, state: RoomState, short: Boolean, immersive: Boolean) {
+@Composable private fun FocusStage(
+    people: List<Person>,
+    sharers: List<Person>,
+    focus: Person,
+    isSpotlight: Boolean,
+    state: RoomState,
+    short: Boolean,
+    immersive: Boolean,
+    controlRole: RemoteControlRole,
+    controllingPeerId: String?,
+    onRequestControl: ((String) -> Unit)?,
+    onStopControl: ((String) -> Unit)?
+) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!immersive && !short) Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
-            Symbol(if (focus.sharing) Mark.Monitor else Mark.User, Lilac, 19.dp)
-            Text(focus.name + if (focus.sharing) " 的共享屏幕" else " · 已置顶", Modifier.padding(start = 8.dp).weight(1f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-            if (state.pinned != null) TextButton({ state.pinned = null }) { Text(if (people.any { it.sharing }) "返回共享" else "返回画廊") }
+        if (!immersive && !short) {
+            Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Symbol(if (focus.sharing) Mark.Monitor else Mark.User, Lilac, 19.dp)
+                Text(focus.name + when {
+                    isSpotlight -> " · 主持人聚焦"
+                    focus.sharing && focus.sharingAudio -> " 的共享屏幕 · 含设备音频"
+                    focus.sharing -> " 的共享屏幕"
+                    else -> " · 已置顶"
+                }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+
+                if (focus.sharing && focus.id != "self" && focus.canControl && onRequestControl != null) {
+                    val isTarget = controllingPeerId == focus.id
+                    when {
+                        isTarget && controlRole == RemoteControlRole.CONTROLLING -> {
+                            Button(
+                                onClick = { onStopControl?.invoke(focus.id) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Symbol(Mark.Cursor, Ink, 15.dp); Spacer(Modifier.width(5.dp))
+                                Text("正在控制 · 退出", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        isTarget && controlRole == RemoteControlRole.REQUESTING -> {
+                            OutlinedButton(
+                                onClick = { onStopControl?.invoke(focus.id) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) { Text("等待允许…", fontSize = 12.sp) }
+                        }
+                        else -> {
+                            OutlinedButton(
+                                onClick = { onRequestControl(focus.id) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Symbol(Mark.Cursor, Lilac, 15.dp); Spacer(Modifier.width(5.dp))
+                                Text("请求控制", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                if (state.pinned != null && !isSpotlight) {
+                    TextButton({ state.pinned = null }) { Text(if (sharers.isNotEmpty()) "返回共享" else "返回画廊") }
+                }
+            }
+            // Multi-share switcher tabs when 2+ participants are sharing simultaneously
+            if (sharers.size > 1 && !isSpotlight) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("多人共享：", color = Dim, fontSize = 12.sp)
+                    sharers.forEach { s ->
+                        FilterChip(
+                            selected = focus.id == s.id,
+                            onClick = { state.activeShareId = s.id; state.pinned = null },
+                            label = { Text("${s.name} 的屏幕", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Symbol(Mark.Monitor, size = 15.dp) }
+                        )
+                    }
+                }
+            }
         }
         key(focus.id) {
             if (focus.sharing) Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) { focus.picture() }
-            else Tile(Modifier.fillMaxWidth().weight(1f), focus, people.indexOf(focus), select = { state.pinned = null })
+            else Tile(Modifier.fillMaxWidth().weight(1f), focus, people.indexOf(focus), select = if (isSpotlight) null else ({ state.pinned = null }))
         }
         if (!immersive && !short) {
             Row(Modifier.fillMaxWidth().height(84.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 people.filter { it != focus }.forEach { p -> key(p.id) {
-                    Tile(Modifier.width(138.dp).fillMaxHeight(), p, people.indexOf(p), small = true, select = { state.pinned = p.id })
+                    Tile(Modifier.width(138.dp).fillMaxHeight(), p, people.indexOf(p), small = true, select = {
+                        if (p.sharing) { state.activeShareId = p.id; state.pinned = null }
+                        else state.pinned = p.id
+                    })
                 } }
             }
         }
@@ -193,6 +399,7 @@ internal class RoomState {
     val shape = RoundedCornerShape(if (small) 12.dp else 20.dp)
     val tone = listOf(0xFF37345B, 0xFF25464C, 0xFF553D3A, 0xFF4E3147, 0xFF2B4265, 0xFF40482F)[index % 6]
     BoxWithConstraints(modifier.clip(shape).background(Brush.linearGradient(listOf(Color(tone), Panel)))
+        .then(if (person.speaking) Modifier.border(2.dp, Mint, shape) else Modifier)
         .then(if (select != null) Modifier.clickable(onClick = select) else Modifier), contentAlignment = Alignment.Center) {
         val tiny = small || maxHeight < 140.dp
         val diameter = if (tiny) 36.dp else minOf(110.dp, maxWidth * .4f, maxHeight * .38f)
@@ -205,36 +412,68 @@ internal class RoomState {
         Row(Modifier.align(Alignment.BottomStart).padding(if (tiny) 5.dp else 12.dp).background(Night.copy(.74f), RoundedCornerShape(9.dp))
             .padding(horizontal = 9.dp, vertical = if (tiny) 3.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Symbol(if (person.mic) Mark.Mic else Mark.MutedMic, if (person.mic) Mint else Dim, 15.dp)
+            if (person.sharingAudio) {
+                Spacer(Modifier.width(4.dp))
+                Symbol(Mark.Volume, Mint, 14.dp)
+            }
+            if (person.isHost && !tiny) {
+                Spacer(Modifier.width(5.dp))
+                Text("主持", Modifier.background(Violet, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+                    fontSize = 10.sp, color = Color.White)
+            }
             Spacer(Modifier.width(6.dp))
             Text(person.name, fontSize = if (tiny) 12.sp else 14.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (person.handRaised) {
+            Row(Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0xFF4B3D16), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Symbol(Mark.Hand, Color(0xFFFFD166), 15.dp)
+                if (!tiny) { Spacer(Modifier.width(4.dp)); Text("举手", fontSize = 11.sp, color = Color(0xFFFFD166)) }
+            }
         }
         if (person.recording) Text("录制中", Modifier.align(Alignment.TopStart).padding(10.dp).background(Danger, CircleShape)
             .padding(horizontal = 9.dp, vertical = 3.dp), fontSize = 12.sp)
     }
 }
 
-@Composable private fun Dock(me: Person, count: Int, state: RoomState, toggleMic: () -> Unit, toggleCam: () -> Unit,
-    share: (() -> Unit)?, invite: (() -> Unit)?, sharing: Boolean, unread: Boolean, wide: Boolean, short: Boolean, switchCam: (() -> Unit)? = null) {
+@Composable private fun Dock(
+    me: Person,
+    count: Int,
+    state: RoomState,
+    toggleMic: () -> Unit,
+    toggleCam: () -> Unit,
+    share: (() -> Unit)?,
+    invite: (() -> Unit)?,
+    sharing: Boolean,
+    unread: Boolean,
+    wide: Boolean,
+    short: Boolean,
+    switchCam: (() -> Unit)?,
+    handRaised: Boolean,
+    onToggleHand: (() -> Unit)?,
+    shareBlocked: Boolean
+) {
     Row(Modifier.fillMaxWidth().height(if (short) 60.dp else if (wide) 100.dp else 88.dp),
-        horizontalArrangement = if (wide) Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally) else Arrangement.SpaceEvenly,
+        horizontalArrangement = if (wide) Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally) else Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically) {
         @Composable fun Tool(icon: Mark, label: String, active: Boolean = false, badge: Boolean = false,
             danger: Boolean = false, action: () -> Unit) {
             val bg = when { danger -> Danger; active -> Lilac; else -> Panel }
-            Column(Modifier.width(if (wide) 84.dp else 54.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = action)
+            Column(Modifier.width(if (wide) 78.dp else 50.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = action)
                 .semantics { contentDescription = label }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(if (wide) 64.dp else 48.dp, 48.dp).background(bg, RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
-                    Symbol(icon, if (active) Ink else Color.White, 24.dp)
+                Box(Modifier.size(if (wide) 60.dp else 44.dp, 46.dp).background(bg, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                    Symbol(icon, if (active) Ink else Color.White, 22.dp)
                     if (badge) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(9.dp).background(Mint, CircleShape))
                 }
-                if (!short) Text(label, Modifier.padding(top = 4.dp), fontSize = if (wide) 13.sp else 12.sp,
-                    lineHeight = 17.sp, color = if (active) Lilac else Dim, maxLines = 1)
+                if (!short) Text(label, Modifier.padding(top = 4.dp), fontSize = if (wide) 13.sp else 11.sp,
+                    lineHeight = 16.sp, color = if (active) Lilac else Dim, maxLines = 1)
             }
         }
         Tool(if (me.mic) Mark.Mic else Mark.MutedMic, if (me.mic) "静音" else "开麦", me.mic, action = toggleMic)
         Tool(if (me.camera) Mark.Camera else Mark.NoCamera, if (me.camera) "关视频" else "开视频", me.camera, action = toggleCam)
         if (me.camera && switchCam != null) Tool(Mark.Flip, "翻转", action = switchCam)
-        if (share != null) Tool(if (sharing) Mark.Stop else Mark.Share, if (sharing) "停止共享" else "共享", sharing, action = share)
+        if (share != null && !shareBlocked) Tool(if (sharing) Mark.Stop else Mark.Share, if (sharing) "停止共享" else "共享", sharing, action = share)
+        if (onToggleHand != null) Tool(Mark.Hand, if (handRaised) "放下手" else "举手", handRaised, action = onToggleHand)
         if (invite != null) Tool(Mark.Link, "分享邀请", action = invite)
         if (wide) VerticalDivider(Modifier.height(34.dp), color = Color.White.copy(.14f))
         Tool(Mark.People, "成员 $count", state.drawer == Drawer.People) { state.toggle(Drawer.People) }
@@ -244,8 +483,17 @@ internal class RoomState {
     }
 }
 
-@Composable private fun SidePanel(modifier: Modifier, drawer: Drawer, state: RoomState, people: List<Person>,
-    messages: List<ChatMessage>, send: (String) -> Unit) {
+@Composable private fun SidePanel(
+    modifier: Modifier,
+    drawer: Drawer,
+    state: RoomState,
+    people: List<Person>,
+    messages: List<ChatMessage>,
+    send: (String) -> Unit,
+    policy: RoomPolicy,
+    isHost: Boolean,
+    onHostAction: ((action: String, targetId: String, value: Boolean) -> Unit)?
+) {
     Surface(modifier, color = Panel, shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -253,18 +501,98 @@ internal class RoomState {
                 SmallAction(Mark.Close, "关闭${drawer.title}") { state.drawer = null }
             }
             HorizontalDivider(color = Color.White.copy(.1f))
-            if (drawer == Drawer.People) LazyColumn {
-                items(people, key = { it.id }) { p ->
-                    Row(Modifier.fillMaxWidth().clickable { state.pinned = p.id; state.drawer = null }.padding(vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Avatar(p.name, 40.dp, people.indexOf(p))
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (p.sharing || p.recording) Text(listOfNotNull(if (p.sharing) "共享中" else null,
-                                if (p.recording) "录制中" else null).joinToString(" · "), color = Mint, fontSize = 12.sp)
+            if (drawer == Drawer.People) {
+                if (isHost && onHostAction != null) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("主持人权限", fontSize = 12.sp, color = Lilac, fontWeight = FontWeight.Medium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { onHostAction("mute_all", "", policy.muteLocked) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) { Text("全员静音", fontSize = 12.sp) }
+                            FilterChip(
+                                selected = policy.locked,
+                                onClick = { onHostAction("lock", "", !policy.locked) },
+                                label = { Text(if (policy.locked) "已锁定" else "锁定会议", fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        Symbol(if (p.mic) Mark.Mic else Mark.MutedMic, if (p.mic) Mint else Dim, 18.dp)
-                        Symbol(if (p.camera) Mark.Camera else Mark.NoCamera, Dim, 18.dp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = policy.muteLocked,
+                                onClick = { onHostAction("mute_lock", "", !policy.muteLocked) },
+                                label = { Text("禁止开麦", fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = policy.hostOnlyShare,
+                                onClick = { onHostAction("share_policy", "", !policy.hostOnlyShare) },
+                                label = { Text("仅主持共享", fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(.1f))
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(people, key = { it.id }) { p ->
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                if (p.sharing) { state.activeShareId = p.id; state.pinned = null }
+                                else state.pinned = p.id
+                                state.drawer = null
+                            }.padding(vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Avatar(p.name, 38.dp, people.indexOf(p))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                    if (p.isHost) Text("主持", Modifier.background(Violet, CircleShape)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp), fontSize = 10.sp, color = Color.White)
+                                }
+                                val tags = listOfNotNull(
+                                    if (p.handRaised) "已举手" else null,
+                                    if (policy.spotlightId == p.id) "全员焦点" else null,
+                                    if (p.sharing) "共享中" else null,
+                                    if (p.sharingAudio) "设备音频" else null,
+                                    if (p.recording) "录制中" else null
+                                )
+                                if (tags.isNotEmpty()) Text(tags.joinToString(" · "), color = Mint, fontSize = 11.sp)
+                            }
+                            Symbol(if (p.mic) Mark.Mic else Mark.MutedMic, if (p.mic) Mint else Dim, 17.dp)
+                            Symbol(if (p.camera) Mark.Camera else Mark.NoCamera, Dim, 17.dp)
+                            if (isHost && onHostAction != null && p.id != "self") {
+                                Box {
+                                    TextButton({ menuOpen = true }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                        Text("⋯", color = Dim, fontSize = 16.sp)
+                                    }
+                                    DropdownMenu(menuOpen, { menuOpen = false }) {
+                                        DropdownMenuItem(text = { Text("静音此人") }, onClick = {
+                                            menuOpen = false; onHostAction("mute", p.id, true)
+                                        })
+                                        val isSpot = policy.spotlightId == p.id
+                                        DropdownMenuItem(text = { Text(if (isSpot) "取消全员焦点" else "设为全员焦点") }, onClick = {
+                                            menuOpen = false; onHostAction("spotlight", if (isSpot) "" else p.id, !isSpot)
+                                        })
+                                        if (p.sharing) {
+                                            DropdownMenuItem(text = { Text("停止其共享") }, onClick = {
+                                                menuOpen = false; onHostAction("stop_share", p.id, true)
+                                            })
+                                        }
+                                        DropdownMenuItem(text = { Text("转让主持人") }, onClick = {
+                                            menuOpen = false; onHostAction("transfer_host", p.id, true)
+                                        })
+                                        DropdownMenuItem(text = { Text("移出会议", color = Danger) }, onClick = {
+                                            menuOpen = false; onHostAction("kick", p.id, true)
+                                        })
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             } else Chat(state, messages, send)

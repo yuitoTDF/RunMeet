@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">RunMeet</title>
+  <desc id="desc">RunMeet meeting bubble logo</desc>
+  <rect width="512" height="512" rx="112" fill="#10243B"/>
+  <path d="M120 146c0-28 22-50 50-50h172c28 0 50 22 50 50v120c0 28-22 50-50 50H238l-73 62v-62h-15c-28 0-50-22-50-50V146Z" fill="#F8FBFF"/>
+  <path d="M181 168h94c14 0 25 11 25 25s-11 25-25 25h-94c-14 0-25-11-25-25s11-25 25-25Z" fill="#2DD4BF"/>
+  <path d="M181 243h58c14 0 25 11 25 25s-11 25-25 25h-58c-14 0-25-11-25-25s11-25 25-25Z" fill="#1FA6A0"/>
+  <circle cx="337" cy="268" r="49" fill="#10243B"/>
+  <circle cx="337" cy="268" r="31" fill="#2DD4BF"/>
+  <circle cx="347" cy="258" r="10" fill="#DDFCF7"/>
+  <path d="M326 326c-20 29-54 48-92 48" fill="none" stroke="#2DD4BF" stroke-linecap="round" stroke-width="18"/>
+  <path d="m220 348 14 27-30 2" fill="#2DD4BF"/>
+</svg>

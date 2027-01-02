@@ -39,6 +39,8 @@ var customCert *x509.Certificate
 var turnPort = flag.Int("turn", 3478, "UDP TURN port; 0 disables")
 var mu sync.Mutex
 var pin, token, title, host string
+var hostID, spotlightID string
+var roomLocked, muteLocked, hostOnlyShare bool
 var until time.Time
 
 type peer struct {
@@ -98,6 +100,29 @@ func end() {
 	peers = map[string]*peer{}
 	token = ""
 	title = ""
+	hostID = ""
+	spotlightID = ""
+	roomLocked = false
+	muteLocked = false
+	hostOnlyShare = false
+}
+
+func roomState() map[string]any {
+	return map[string]any{
+		"kind":          "room",
+		"hostId":        hostID,
+		"locked":        roomLocked,
+		"muteLocked":    muteLocked,
+		"hostOnlyShare": hostOnlyShare,
+		"spotlightId":   spotlightID,
+	}
+}
+
+func broadcastRoom() {
+	st := roomState()
+	for _, q := range peers {
+		q.send(st)
+	}
 }
 func console(w http.ResponseWriter, r *http.Request) {
 	if adminKey == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+adminKey)) != 1 {
@@ -210,10 +235,11 @@ func join(w http.ResponseWriter, r *http.Request) {
 	defer c.Close()
 	c.SetReadLimit(32768)
 	c.SetReadDeadline(time.Now().Add(8 * time.Second))
-	var hello struct{ Name, Token string }
+	var hello struct{ Name, Token, Admin string }
 	if c.ReadJSON(&hello) != nil || (browser && hello.Token != room) || len(hello.Name) > 96 || strings.TrimSpace(hello.Name) == "" {
 		return
 	}
+	isAdmin := adminKey != "" && subtle.ConstantTimeCompare([]byte(hello.Admin), []byte(adminKey)) == 1
 	p := &peer{secret(), hello.Name, secret(), c, make(chan []byte, 128), make(chan struct{})}
 	defer close(p.done)
 	mu.Lock()
@@ -221,17 +247,45 @@ func join(w http.ResponseWriter, r *http.Request) {
 		mu.Unlock()
 		return
 	}
+	if roomLocked && !isAdmin {
+		mu.Unlock()
+		_ = c.WriteJSON(map[string]string{"error": "会议已锁定，暂时无法加入"})
+		return
+	}
 	peers[p.id] = p
+	hostChanged := false
+	if isAdmin {
+		hostID = p.id
+		hostChanged = true
+	}
 	ice := []any{}
 	if *turnPort > 0 {
 		addr := net.JoinHostPort(host, strconv.Itoa(*turnPort))
 		ice = append(ice, map[string]any{"urls": []string{"stun:" + addr, "turn:" + addr + "?transport=udp", "turn:" + addr + "?transport=tcp"}, "username": p.id, "credential": p.password})
 	}
-	p.send(map[string]any{"kind": "ready", "id": p.id, "title": title, "ice": ice})
+	p.send(map[string]any{
+		"kind":          "ready",
+		"id":            p.id,
+		"title":         title,
+		"ice":           ice,
+		"hostId":        hostID,
+		"locked":        roomLocked,
+		"muteLocked":    muteLocked,
+		"hostOnlyShare": hostOnlyShare,
+		"spotlightId":   spotlightID,
+	})
 	for _, q := range peers {
 		if p != q {
 			q.send(map[string]string{"kind": "new", "id": p.id, "name": p.name})
 			p.send(map[string]string{"kind": "existing", "id": q.id, "name": q.name})
+		}
+	}
+	if hostChanged {
+		st := roomState()
+		for _, q := range peers {
+			if q != p {
+				q.send(st)
+			}
 		}
 	}
 	mu.Unlock()
@@ -241,8 +295,20 @@ func join(w http.ResponseWriter, r *http.Request) {
 		defer mu.Unlock()
 		if peers[p.id] != nil {
 			delete(peers, p.id)
+			changed := false
+			if spotlightID == p.id {
+				spotlightID = ""
+				changed = true
+			}
+			if hostID == p.id {
+				hostID = ""
+				changed = true
+			}
 			for _, q := range peers {
 				q.send(map[string]string{"kind": "left", "id": p.id})
+			}
+			if changed {
+				broadcastRoom()
 			}
 		}
 	}()
@@ -253,9 +319,12 @@ func join(w http.ResponseWriter, r *http.Request) {
 	count := 0
 	for {
 		var msg struct {
-			To   string          `json:"to"`
-			From string          `json:"from"`
-			Data json.RawMessage `json:"data"`
+			To     string          `json:"to"`
+			From   string          `json:"from"`
+			Data   json.RawMessage `json:"data"`
+			Action string          `json:"action"`
+			Target string          `json:"target"`
+			Value  bool            `json:"value"`
 		}
 		if c.ReadJSON(&msg) != nil {
 			return
@@ -267,6 +336,60 @@ func join(w http.ResponseWriter, r *http.Request) {
 		count++
 		if count > 180 {
 			return
+		}
+		if msg.Action != "" {
+			mu.Lock()
+			if peers[p.id] == p && p.id == hostID {
+				switch msg.Action {
+				case "lock":
+					roomLocked = msg.Value
+					broadcastRoom()
+				case "mute_lock":
+					muteLocked = msg.Value
+					broadcastRoom()
+				case "share_policy":
+					hostOnlyShare = msg.Value
+					broadcastRoom()
+				case "spotlight":
+					if msg.Target == "" || peers[msg.Target] != nil {
+						spotlightID = msg.Target
+						broadcastRoom()
+					}
+				case "mute_all":
+					muteLocked = msg.Value
+					for _, q := range peers {
+						if q != p {
+							q.send(map[string]string{"kind": "command", "action": "mute"})
+						}
+					}
+					broadcastRoom()
+				case "mute":
+					if q := peers[msg.Target]; q != nil {
+						q.send(map[string]string{"kind": "command", "action": "mute"})
+					}
+				case "stop_share":
+					if q := peers[msg.Target]; q != nil {
+						q.send(map[string]string{"kind": "command", "action": "stop_share"})
+					}
+				case "kick":
+					if q := peers[msg.Target]; q != nil && q != p {
+						q.send(map[string]string{"kind": "command", "action": "kick"})
+						go func(target *peer) {
+							time.Sleep(150 * time.Millisecond)
+							target.c.Close()
+						}(q)
+					}
+				case "transfer_host":
+					if peers[msg.Target] != nil {
+						hostID = msg.Target
+						broadcastRoom()
+					}
+				case "end_meeting":
+					end()
+				}
+			}
+			mu.Unlock()
+			continue
 		}
 		msg.From = p.id
 		mu.Lock()

@@ -4,12 +4,15 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.view.TextureView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -18,14 +21,60 @@ import org.webrtc.*
 import java.util.concurrent.CountDownLatch
 
 @Composable
-internal fun SharedScreen(track: VideoTrack, egl: EglBase.Context, canCrop: Boolean, send: (JSONObject) -> Unit) {
+internal fun SharedScreen(
+    track: VideoTrack,
+    egl: EglBase.Context,
+    canCrop: Boolean,
+    send: (JSONObject) -> Unit,
+    controlling: Boolean = false,
+    onControlInput: ((JSONObject) -> Unit)? = null
+) {
     val context = LocalContext.current
     key(track) {
         val zoom = remember { ShareZoom() }
         val view = remember { VideoTexture(context, egl, zoom) }
         var preview by remember { mutableStateOf<ImageBitmap?>(null) }
         if (canCrop) zoom.Sync(send) { preview = view.bitmap?.asImageBitmap() }
-        Box(Modifier.aspectRatio(zoom.aspect).shareGestures(zoom)) {
+        val gestureMod = if (controlling && onControlInput != null) {
+            Modifier.pointerInput(zoom, controlling) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        if (size.width > 0 && size.height > 0) {
+                            val v = zoom.target
+                            val nx = (v.left + (pos.x / size.width) / v.scale).coerceIn(0f, 1f).toDouble()
+                            val ny = (v.top + (pos.y / size.height) / v.scale).coerceIn(0f, 1f).toDouble()
+                            onControlInput(JSONObject().put("ctrl", "down").put("btn", 1).put("x", nx).put("y", ny))
+                            onControlInput(JSONObject().put("ctrl", "up").put("btn", 1).put("x", nx).put("y", ny))
+                        }
+                    },
+                    onLongPress = { pos ->
+                        if (size.width > 0 && size.height > 0) {
+                            val v = zoom.target
+                            val nx = (v.left + (pos.x / size.width) / v.scale).coerceIn(0f, 1f).toDouble()
+                            val ny = (v.top + (pos.y / size.height) / v.scale).coerceIn(0f, 1f).toDouble()
+                            onControlInput(JSONObject().put("ctrl", "down").put("btn", 2).put("x", nx).put("y", ny))
+                            onControlInput(JSONObject().put("ctrl", "up").put("btn", 2).put("x", nx).put("y", ny))
+                        }
+                    }
+                )
+            }.pointerInput(zoom, controlling) {
+                var lastMoveNs = 0L
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    val now = System.nanoTime()
+                    if (now - lastMoveNs >= 32_000_000L && size.width > 0 && size.height > 0) {
+                        lastMoveNs = now
+                        val v = zoom.target
+                        val nx = (v.left + (change.position.x / size.width) / v.scale).coerceIn(0f, 1f).toDouble()
+                        val ny = (v.top + (change.position.y / size.height) / v.scale).coerceIn(0f, 1f).toDouble()
+                        onControlInput(JSONObject().put("ctrl", "move").put("x", nx).put("y", ny))
+                    }
+                }
+            }
+        } else {
+            Modifier.shareGestures(zoom)
+        }
+        Box(Modifier.aspectRatio(zoom.aspect).then(gestureMod)) {
             if (zoom.received.scale > 1f) preview?.let {
                 Image(it, null, Modifier.fillMaxSize().shareLayer(zoom, preview = true), contentScale = ContentScale.FillBounds)
             }
