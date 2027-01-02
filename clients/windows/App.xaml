@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="RunMeet.Windows.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Theme-aware surface tokens (follow RequestedTheme of any ancestor) -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="AppBgBrush" Color="#E0141418" />
+                    <SolidColorBrush x:Key="AppCardBrush" Color="#1F1F26" />
+                    <SolidColorBrush x:Key="AppElevatedBrush" Color="#292933" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="AppBgBrush" Color="#E0141418" />
+                    <SolidColorBrush x:Key="AppCardBrush" Color="#1F1F26" />
+                    <SolidColorBrush x:Key="AppElevatedBrush" Color="#292933" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="AppBgBrush" Color="#E0F5F5F7" />
+                    <SolidColorBrush x:Key="AppCardBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="AppElevatedBrush" Color="#E6E6EC" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- Teams / Fluent 2 Brand & Status Brushes -->
+            <SolidColorBrush x:Key="TeamsBrandBrush" Color="#5B5FC7" />
+            <SolidColorBrush x:Key="TeamsBrandHoverBrush" Color="#7B83EB" />
+            <SolidColorBrush x:Key="TeamsSuccessBrush" Color="#4CC38A" />
+            <SolidColorBrush x:Key="TeamsDangerBrush" Color="#D13438" />
+            <SolidColorBrush x:Key="TeamsDangerHoverBrush" Color="#E04347" />
+
+            <!-- Dark Surface Tokens -->
+            <SolidColorBrush x:Key="DarkBgBrush" Color="#141418" />
+            <SolidColorBrush x:Key="DarkCardBrush" Color="#1F1F26" />
+            <SolidColorBrush x:Key="DarkElevatedBrush" Color="#292933" />
+            <SolidColorBrush x:Key="DarkMutedTextBrush" Color="#A6A8B8" />
+
+            <!-- Light Surface Tokens -->
+            <SolidColorBrush x:Key="LightBgBrush" Color="#F5F5F7" />
+            <SolidColorBrush x:Key="LightCardBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="LightElevatedBrush" Color="#EBEBF0" />
+            <SolidColorBrush x:Key="LightMutedTextBrush" Color="#616475" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

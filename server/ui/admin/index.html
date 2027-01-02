@@ -3,20 +3,42 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>RunMeet 管理控制台</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>RunMeet 会议服务器</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <main class="shell">
-      <header>
-        <div>
-          <span class="eyebrow">RUNMEET / ADMIN</span>
-          <h1>会议控制台</h1>
-          <p>配置参会者使用的公网地址，开启会议后分享二维码。</p>
+      <header class="top">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="mint"></i></span>
+          <div>
+            <span class="eyebrow">RUNMEET / SERVER</span>
+            <h1>会议服务器</h1>
+          </div>
         </div>
         <button id="logout" class="outline" hidden>退出管理</button>
       </header>
+
+      <!-- Visible to everyone: opening this page proves the self-signed certificate is now trusted. -->
+      <section id="guest" class="notice success" role="status">
+        <div class="notice-icon" aria-hidden="true">✓</div>
+        <div class="notice-body">
+          <h2>已与会议服务器建立安全连接</h2>
+          <p>
+            <b>如果你是来参加会议的：</b>浏览器已记住对本服务器证书的信任，无需在此登录。
+            请<b>关闭本页面，返回原来的入会页面</b>，重新点击「加入会议」即可。
+          </p>
+          <div class="notice-actions">
+            <button id="back">返回入会页面</button>
+            <a class="link" href="#login">我是主持人，去管理 ↓</a>
+          </div>
+        </div>
+      </section>
+
       <form class="card" id="login" method="post" autocomplete="on">
+        <div class="label">主持人管理</div>
+        <p class="sub">配置参会者使用的公网地址，开启会议后分享二维码与邀请链接。</p>
         <input type="text" name="username" autocomplete="username" value="admin" hidden />
         <label for="key">管理密钥</label>
         <div class="actions">
@@ -25,25 +47,28 @@
         </div>
       </form>
       <p id="error" role="alert"></p>
+
       <section class="grid" hidden>
         <form id="settings" class="card">
-          <label for="address">公网 IPv4 和端口</label>
-          <p>填写参会者能访问的地址，例如 203.0.113.10:8443。端口映射时填写外部端口。会议期间不可修改。</p>
-          <div class="actions"><input required id="address" placeholder="IPv4:端口"/><button id="save">保存地址</button></div>
+          <div class="label">公网地址</div>
+          <p class="sub">填写参会者能访问的 IPv4 和端口，例如 203.0.113.10:8443。端口映射时填写外部端口。会议期间不可修改。</p>
+          <div class="actions">
+            <input required id="address" placeholder="IPv4:端口" /><button id="save">保存地址</button>
+          </div>
         </form>
         <article class="card hero">
           <div class="label">会议状态</div>
           <h2 id="state">尚未开启会议</h2>
-          <p id="hint">填写主题后生成入会凭证。</p>
+          <p id="hint" class="sub">填写主题后生成入会凭证。</p>
           <div class="actions">
-            <input
-              id="title"
-              maxlength="60"
-              placeholder="例如：产品评审 · 2026 Q4"
-            /><button id="start">开启会议</button
-            ><button id="copy" hidden>复制邀请</button
-            ><button id="end" class="outline" disabled>结束会议</button>
+            <input id="title" maxlength="60" placeholder="例如：产品评审 · 2027 Q1" />
+            <button id="start">开启会议</button>
+            <button id="copy" hidden>复制邀请</button>
+            <button id="end" class="outline danger" disabled>结束会议</button>
           </div>
+          <p class="tip" id="tip" hidden>
+            提示：首次使用网页入会的参会者需先打开本页面并信任证书，然后返回入会页面。
+          </p>
         </article>
         <article class="card qr">
           <div class="label">入会二维码</div>
@@ -51,7 +76,7 @@
           <code id="url">—</code>
         </article>
         <article class="card participants">
-          <div class="label">参会者 <span id="count">0</span></div>
+          <div class="label">参会者 <span id="count" class="badge">0</span></div>
           <div id="names" class="names">
             <span class="muted">等待参会者加入</span>
           </div>

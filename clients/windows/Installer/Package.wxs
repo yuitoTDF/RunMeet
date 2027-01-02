@@ -1,0 +1,76 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="RunMeet"
+           Manufacturer="RunMeet"
+           Version="$(var.AppVersion)"
+           UpgradeCode="B4F9A842-7E5C-4D3A-9C1B-2E6F8A1D4B70"
+           Scope="perMachine"
+           Language="1033">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of RunMeet is already installed." AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
+
+    <Icon Id="RunMeetIcon.ico" SourceFile="..\Assets\RunMeet.ico" />
+    <Property Id="ARPPRODUCTICON" Value="RunMeetIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/yuitoTDF/RunMeet" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RunMeet" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="RunMeet" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)**">
+        <Exclude Files="$(var.PublishDir)**\*.pdb" />
+      </Files>
+    </ComponentGroup>
+
+    <ComponentGroup Id="AppShortcuts">
+      <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="7A12C4E1-3B58-49F2-A7C6-1D9E4F802A31">
+        <Shortcut Id="RunMeetStartShortcut"
+                  Name="RunMeet"
+                  Description="RunMeet WebRTC Client"
+                  Target="[INSTALLFOLDER]RunMeet.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="RunMeetIcon.ico" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\RunMeet" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="9C28D6B4-5E1A-4F83-B92D-3E7A1C504F62">
+        <Shortcut Id="RunMeetDesktopShortcut"
+                  Name="RunMeet"
+                  Description="RunMeet WebRTC Client"
+                  Target="[INSTALLFOLDER]RunMeet.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="RunMeetIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\RunMeet" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="ProtocolRegistration" Directory="INSTALLFOLDER" Guid="D5E3F901-8C42-4A7B-8E15-6F2B9D4C3A83">
+        <RegistryKey Root="HKLM" Key="Software\Classes\runmeet">
+          <RegistryValue Type="string" Value="URL:RunMeet" KeyPath="yes" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]RunMeet.exe&quot;,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]RunMeet.exe&quot; -- &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="RunMeet" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="AppShortcuts" />
+    </Feature>
+  </Package>
+</Wix>

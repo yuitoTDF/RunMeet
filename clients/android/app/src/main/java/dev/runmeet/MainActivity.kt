@@ -62,13 +62,14 @@ class MainActivity : ComponentActivity() {
         nick=prefs.getString("name","").orEmpty()
         setContent {
             val inCall = titleText.isNotEmpty()
+            val dark = androidx.compose.foundation.isSystemInDarkTheme()
             SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !inCall
-                    isAppearanceLightNavigationBars = !inCall
+                    isAppearanceLightStatusBars = !inCall && !dark
+                    isAppearanceLightNavigationBars = !inCall && !dark
                 }
             }
-            Box(Modifier.fillMaxSize().background(if (inCall) Night else Paper).safeDrawingPadding().imePadding()) {
+            Box(Modifier.fillMaxSize().background(if (inCall || dark) Night else Paper).safeDrawingPadding().imePadding()) {
                 RunMeetTheme(inCall) {
                     val microphone = { permission.launch(arrayOf(RECORD_AUDIO)) }
                     val camera = { permission.launch(arrayOf(CAMERA)) }
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
                             scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false))
                         }, mic, cam, microphone, camera, status, connecting, { leave("") }, {
                             runCatching { joinRoom() }.onFailure { status = "请核对会议邀请" }
-                        }) { Picture(video) }
+                        }, switchCam = ::switchCamera) { Picture(video) }
                     } else {
                         val room = remember { RoomState() }
                         BackHandler { room.back() }
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         Room(room, titleText, people, messages, status, { status = "" }, microphone, camera,
-                            { text -> broadcast(JSONObject().put("text", text)); messages.add(ChatMessage(null, text)) }, { leave("") })
+                            { text -> broadcast(JSONObject().put("text", text)); messages.add(ChatMessage(null, text)) }, { leave("") }, switchCam = ::switchCamera)
                     }
                 }
             }
@@ -103,7 +104,13 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Picture(track: VideoTrack?) {
         if (track != null) CameraPicture(track, egl.eglBaseContext, mirror = track === video && frontFacing)
     }
-    private var frontFacing = false
+    private var frontFacing by mutableStateOf(false)
+    private fun switchCamera() {
+        capture?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFront: Boolean) { handler.post { frontFacing = isFront } }
+            override fun onCameraSwitchError(error: String?) { handler.post { status = "切换摄像头失败" } }
+        })
+    }
     private fun toggle(isAudio:Boolean) {
         status = ""
         runCatching { setDevice(isAudio) }.onFailure { status = "打开设备失败，请检查权限或设备占用" }

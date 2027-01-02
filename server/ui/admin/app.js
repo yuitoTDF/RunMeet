@@ -6,6 +6,16 @@ function logout() {
   location.reload();
 }
 $("#logout").onclick = logout;
+// Opening this page means the browser already trusts the self-signed certificate.
+// Guests only need to go back to where they came from and retry joining.
+$("#back").onclick = () => {
+  if (history.length > 1) history.back();
+  else {
+    window.close();
+    // window.close() is ignored for tabs not opened by script; leave a visible hint.
+    $("#back").textContent = "请手动关闭此标签页，返回入会页面";
+  }
+};
 $("#login").onsubmit = e => {
   e.preventDefault();
   key = $("#key").value.trim();
@@ -35,6 +45,8 @@ async function update(path = "/status", background = false) {
     sessionStorage.adminKey = key;
     // A successful AJAX login removes the form so password managers can detect it.
     $("#login")?.remove();
+    $("#guest").classList.add("compact");
+    $("#tip").hidden = false;
     $("#logout").hidden = $(".grid").hidden = false;
     if (!background || d.id || $("#address").value === $("#address").defaultValue) {
       $("#address").value = $("#address").defaultValue = d.address || location.hostname + ":" + (location.port || 443);
@@ -59,6 +71,7 @@ async function update(path = "/status", background = false) {
       $("#qrbox").replaceChildren(img);
     } else $("#qrbox").textContent = "会议开启后显示二维码";
     $("#count").textContent = d.names.length + " / 6";
+    document.title = (id ? d.title + " · " : "") + "RunMeet 会议服务器";
     $("#names").replaceChildren(
       ...d.names.map((n) => {
         const tag = document.createElement("span");

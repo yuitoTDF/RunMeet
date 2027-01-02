@@ -28,10 +28,10 @@ website: ## 生成可独立部署的静态官网 dist/website/，无需 Node.js
 
 build: server website ## 编译本机服务端与静态官网
 
-windows: ## 编译 Windows 客户端依赖到 clients/windows/build/bundle/（JDK 17）
-	bash clients/gradlew -p clients/windows bundle
+windows: ## 编译原生 WinUI 3 Windows 客户端（.NET 10 SDK）
+	dotnet build clients/windows/RunMeet.Windows.csproj -c Release -p:Platform=x64
 
-package-windows: ## 在 Windows x64 打包并运行启动检查，输出 dist/windows/（JDK 17）
+package-windows: ## 在 Windows x64 打包 MSI 与 ZIP 并运行启动检查，输出 dist/windows/（.NET 10 SDK）
 	pwsh -NoProfile -File clients/windows/package.ps1
 
 android: ## 生成调试签名 APK 到 dist/android/（JDK 17、Android SDK 35）

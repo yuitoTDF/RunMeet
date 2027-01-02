@@ -30,11 +30,14 @@ internal class Person(val id: String, val name: String, val mic: Boolean, val ca
 data class ChatMessage(val sender: String?, val text: String)
 
 internal enum class Drawer(val title: String) { People("参会成员"), Chat("会议聊天") }
+internal enum class LayoutMode { Focus, Grid, Split }
 internal class RoomState {
     val start = System.nanoTime()
     var drawer by mutableStateOf<Drawer?>(null)
     var pinned by mutableStateOf<String?>(null)
     var expanded by mutableStateOf(false)
+    var layout by mutableStateOf(LayoutMode.Focus)
+    var toolbarCollapsed by mutableStateOf(false)
     var confirmLeave by mutableStateOf(false)
     var draft by mutableStateOf("")
     var read by mutableIntStateOf(0)
@@ -68,10 +71,10 @@ internal class RoomState {
 @Composable internal fun Room(state: RoomState, title: String, people: List<Person>, messages: List<ChatMessage>,
     status: String, dismiss: () -> Unit, toggleMic: () -> Unit, toggleCam: () -> Unit,
     send: (String) -> Unit, leave: () -> Unit, share: (() -> Unit)? = null,
-    sharing: Boolean = false, quality: @Composable () -> Unit = {}) {
+    invite: (() -> Unit)? = null, sharing: Boolean = false, switchCam: (() -> Unit)? = null, quality: @Composable () -> Unit = {}) {
     val me = people.first()
     val presented = people.firstOrNull { it.sharing }
-    val focus = people.find { it.id == state.pinned } ?: presented
+    val focus = if (state.layout == LayoutMode.Grid) null else people.find { it.id == state.pinned } ?: presented
     LaunchedEffect(presented?.id) { state.pinned = null; state.expanded = false }
     LaunchedEffect(people.map { it.id }) {
         if (state.pinned != null && people.none { it.id == state.pinned }) {
@@ -99,6 +102,10 @@ internal class RoomState {
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (people.any { it.recording }) Text("录制中", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                     Duration(state.start)
+                    if (invite != null) TextButton(invite) { Text("分享邀请", color = Mint) }
+                    TextButton({ state.layout = when (state.layout) { LayoutMode.Focus -> LayoutMode.Grid; LayoutMode.Grid -> LayoutMode.Split; LayoutMode.Split -> LayoutMode.Focus } }) {
+                        Text(when (state.layout) { LayoutMode.Focus -> "布局：重点"; LayoutMode.Grid -> "布局：网格"; LayoutMode.Split -> "布局：分屏" }, color = Mint)
+                    }
                     if (focus != null) SmallAction(Mark.Expand, "专注查看") { state.expanded = true; state.drawer = null }
                 }
                 if (sharing || status.isNotEmpty()) {
@@ -120,7 +127,12 @@ internal class RoomState {
                 }
                 if (drawer != null && wide) SidePanel(Modifier.width(314.dp).fillMaxHeight(), drawer, state, people, messages, send)
             }
-            if (!immersive) Dock(me, people.size, state, toggleMic, toggleCam, share, sharing, messages.size > state.read, wide, short)
+            if (!immersive && !state.toolbarCollapsed) Dock(me, people.size, state, toggleMic, toggleCam, share, invite, sharing, messages.size > state.read, wide, short, switchCam)
+            if (!immersive && state.toolbarCollapsed) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton({ state.toolbarCollapsed = false }) { Text("展开工具栏", color = Mint) }
+                }
+            }
         }
         if (drawer != null && !wide) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(.48f)).clickable { state.drawer = null })
@@ -187,7 +199,7 @@ internal class RoomState {
         if (person.sharing) Symbol(Mark.Monitor, Lilac, 32.dp)
         else if (person.camera) person.picture()
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(person.name, diameter, index)
+            Avatar(person.name, if (tiny) diameter else minOf(diameter, 76.dp), index)
             if (solo && !tiny) Text("等待其他成员加入", Modifier.padding(top = 18.dp), color = Dim)
         }
         Row(Modifier.align(Alignment.BottomStart).padding(if (tiny) 5.dp else 12.dp).background(Night.copy(.74f), RoundedCornerShape(9.dp))
@@ -202,7 +214,7 @@ internal class RoomState {
 }
 
 @Composable private fun Dock(me: Person, count: Int, state: RoomState, toggleMic: () -> Unit, toggleCam: () -> Unit,
-    share: (() -> Unit)?, sharing: Boolean, unread: Boolean, wide: Boolean, short: Boolean) {
+    share: (() -> Unit)?, invite: (() -> Unit)?, sharing: Boolean, unread: Boolean, wide: Boolean, short: Boolean, switchCam: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().height(if (short) 60.dp else if (wide) 100.dp else 88.dp),
         horizontalArrangement = if (wide) Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally) else Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically) {
@@ -221,11 +233,14 @@ internal class RoomState {
         }
         Tool(if (me.mic) Mark.Mic else Mark.MutedMic, if (me.mic) "静音" else "开麦", me.mic, action = toggleMic)
         Tool(if (me.camera) Mark.Camera else Mark.NoCamera, if (me.camera) "关视频" else "开视频", me.camera, action = toggleCam)
+        if (me.camera && switchCam != null) Tool(Mark.Flip, "翻转", action = switchCam)
         if (share != null) Tool(if (sharing) Mark.Stop else Mark.Share, if (sharing) "停止共享" else "共享", sharing, action = share)
+        if (invite != null) Tool(Mark.Link, "分享邀请", action = invite)
         if (wide) VerticalDivider(Modifier.height(34.dp), color = Color.White.copy(.14f))
         Tool(Mark.People, "成员 $count", state.drawer == Drawer.People) { state.toggle(Drawer.People) }
         Tool(Mark.Chat, "聊天", state.drawer == Drawer.Chat, unread) { state.toggle(Drawer.Chat) }
         Tool(Mark.Leave, "离开", danger = true) { state.confirmLeave = true }
+        if (wide) TextButton({ state.toolbarCollapsed = true }) { Text("收起", color = Dim) }
     }
 }
 

@@ -40,13 +40,33 @@
       </section>
       <section id="meeting" hidden>
         <header class="top">
-          <strong id="meetingTitle"></strong><span id="participants"></span
-          ><button id="leave" class="danger">离开</button>
+          <div class="meeting-heading">
+            <strong id="meetingTitle"></strong><span id="participants"></span>
+          </div>
+          <div class="meeting-actions">
+            <button id="profileButton" class="profile-chip" title="个人参会资料">
+              <span id="profileAvatar" class="avatar">我</span><span id="profileLabel">个人资料</span>
+            </button>
+            <button id="shareInvite" class="secondary">分享邀请</button>
+            <button id="leave" class="danger">离开</button>
+          </div>
         </header>
-        <div class="stage">
+        <div id="profilePanel" class="profile-panel" hidden>
+          <div class="profile-panel-heading"><strong>个人参会资料</strong><button id="closeProfile" class="icon-button" aria-label="关闭">×</button></div>
+          <label>参会名称<input id="profileName" maxlength="24" /></label>
+          <label>头像（可选）<input id="profileAvatarInput" type="file" accept="image/*" /></label>
+          <p>头像仅用于个人资料展示，不会占据会议主画面。</p>
+        </div>
+        <div id="meetingToolbar" class="meeting-toolbar" aria-label="会议工具栏">
+          <div class="layout-switcher" role="group" aria-label="会议布局">
+            <span>布局</span><button data-layout="focus" class="active">重点</button><button data-layout="grid">网格</button><button data-layout="split">分屏</button>
+          </div>
+          <button id="toggleSidePanel" class="toolbar-button" aria-expanded="true">隐藏侧栏</button>
+        </div>
+        <div id="stage" class="stage layout-focus">
           <div id="tiles" class="tiles"></div>
-          <aside>
-            <div class="paneltitle">消息与文件</div>
+          <aside id="sidePanel">
+            <div class="paneltitle"><span>消息与文件</span><button id="closeSidePanel" class="icon-button" aria-label="隐藏侧栏">×</button></div>
             <div id="messages" class="messages"></div>
             <form class="chat">
               <input id="chat" maxlength="1000" placeholder="发送消息" /><button

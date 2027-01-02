@@ -30,7 +30,8 @@ internal val Lilac = Color(0xFFC2B9FF)
 internal val Danger = Color(0xFFCA334A)
 
 @Composable internal fun RunMeetTheme(inCall: Boolean, content: @Composable () -> Unit) {
-    val colors = if (inCall) darkColorScheme(primary = Lilac, onPrimary = Ink, surface = Panel,
+    val dark = inCall || androidx.compose.foundation.isSystemInDarkTheme()
+    val colors = if (dark) darkColorScheme(primary = Lilac, onPrimary = Ink, surface = Panel, outline = Color(0xFF4A4E66),
         background = Night, onSurface = Color.White, onSurfaceVariant = Dim, error = Color(0xFFFFA4AF))
     else lightColorScheme(primary = Violet, onPrimary = Color.White, surface = Paper, onSurface = Ink,
         background = Paper, onSurfaceVariant = Muted, outline = Color(0xFFBFC3D5), error = Danger)
@@ -61,7 +62,8 @@ internal enum class Mark(data: String) {
     Close("M6 6l12 12 M6 18L18 6"), Check("M4 12l5 5L20 6"),
     Expand("M3 9V4h5 M16 4h5v5 M3 15v5h5 M16 20h5v-5"),
     Collapse("M8 4v5H3 M16 4v5h5 M8 20v-5H3 M16 20v-5h5"),
-    Grid("M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z");
+    Grid("M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z"),
+    Flip("M20 7h-9a6 6 0 0 0 -6 6 M20 7l-3 -3 M20 7l-3 3 M4 17h9a6 6 0 0 0 6 -6 M4 17l3 -3 M4 17l3 3");
 
     val path = PathParser().parsePathString(data).toPath()
 }

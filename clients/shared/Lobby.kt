@@ -66,12 +66,12 @@ import kotlin.math.*
             .border(1.dp, Color.White.copy(.32f), CircleShape).semantics { contentDescription = label }) {
             Symbol(icon, if (inline && enabled) Ink else Color.White, 24.dp)
         }
-        if (!inline) Text(label, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        if (!inline) Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable private fun Preview(nick: String, mic: Boolean, cam: Boolean, toggleMic: () -> Unit,
-    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, video: @Composable () -> Unit) {
+    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, switchCam: (() -> Unit)?, video: @Composable () -> Unit) {
     val devices: @Composable () -> Unit = {
         DeviceToggle(mic, if (mic) "静音" else "打开麦克风", if (mic) Mark.Mic else Mark.MutedMic, inline, toggleMic)
         DeviceToggle(cam, if (cam) "关闭摄像头" else "打开摄像头", if (cam) Mark.Camera else Mark.NoCamera, inline, toggleCam)
@@ -93,7 +93,11 @@ import kotlin.math.*
             Spacer(Modifier.width(7.dp))
             Text(if (cam) "本地预览" else "摄像头已关闭", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
         }
-        if (inline) Column(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+        if (cam && switchCam != null) IconButton(switchCam, Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp)
+            .background(Color(0x990F1022), CircleShape).semantics { contentDescription = "切换前后摄像头" }) {
+            Symbol(Mark.Flip, Color.White, 22.dp)
+        }
+        if (inline) Column(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp, top = if (cam && switchCam != null) 40.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) { devices() }
         Row(Modifier.align(Alignment.BottomStart).padding(end = if (inline) 64.dp else 0.dp).padding(if (inline) 10.dp else 16.dp).background(Color(0x990F1022), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -111,7 +115,8 @@ import kotlin.math.*
 
 @Composable internal fun Lobby(nick: String, setNick: (String) -> Unit, invite: String, setInvite: (String) -> Unit,
     qrLabel: String, qr: () -> Unit, mic: Boolean, cam: Boolean, toggleMic: () -> Unit, toggleCam: () -> Unit,
-    status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit, video: @Composable () -> Unit) {
+    status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit,
+    switchCam: (() -> Unit)? = null, video: @Composable () -> Unit) {
     var help by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 800.dp
@@ -123,11 +128,11 @@ import kotlin.math.*
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Brand(compact)
                 TextButton({ help = true }) {
-                    Symbol(Mark.Help, Muted, 18.dp); Spacer(Modifier.width(6.dp)); Text("入会帮助", color = Muted)
+                    Symbol(Mark.Help, MaterialTheme.colorScheme.onSurfaceVariant, 18.dp); Spacer(Modifier.width(6.dp)); Text("入会帮助", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.weight(1f))
-            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, video) }
+            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, switchCam, video) }
             val form: @Composable () -> Unit = {
                 JoinForm(nick, setNick, invite, setInvite, qrLabel, qr, status, connecting, cancel, join, compact)
             }
@@ -146,8 +151,8 @@ import kotlin.math.*
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.padding(vertical = if (compact) 18.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
-                Symbol(Mark.Shield, Muted, 16.dp); Spacer(Modifier.width(6.dp))
-                Text("入会前，仅你自己能看到预览", fontSize = 13.sp, color = Muted)
+                Symbol(Mark.Shield, MaterialTheme.colorScheme.onSurfaceVariant, 16.dp); Spacer(Modifier.width(6.dp))
+                Text("入会前，仅你自己能看到预览", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -164,18 +169,18 @@ import kotlin.math.*
     val shape = RoundedCornerShape(15.dp)
     Text("准备入会", fontSize = if (compact) 24.sp else 32.sp, lineHeight = if (compact) 32.sp else 44.sp,
         fontWeight = FontWeight.Bold)
-    if (!compact) Text("确认你的显示名称和会议邀请", color = Muted, modifier = Modifier.padding(top = 6.dp))
+    if (!compact) Text("确认你的显示名称和会议邀请", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     Spacer(Modifier.height(if (compact) 14.dp else 28.dp))
     OutlinedTextField(nick, { setNick(it.take(24)) }, Modifier.fillMaxWidth(), enabled = !connecting, singleLine = true,
         label = { Text("显示名称") }, leadingIcon = { Symbol(Mark.User) }, placeholder = { Text("其他人将看到这个名字") },
         keyboardOptions = KeyboardOptions(imeAction = if (address != null) ImeAction.Done else ImeAction.Next), shape = shape)
     Spacer(Modifier.height(14.dp))
     if (address != null) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).background(Color(0xFFECEBFF), shape).padding(start = 14.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF2A2B4A) else Color(0xFFECEBFF), shape).padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Symbol(Mark.Shield, Violet)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("会议服务器", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                Text("会议服务器", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
                 Text(address, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
             TextButton({ setInvite("") }, enabled = !connecting) { Text("更换") }
@@ -190,14 +195,14 @@ import kotlin.math.*
         color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Spacer(Modifier.height(if (compact) 18.dp else 26.dp))
     Button(join, Modifier.fillMaxWidth().height(54.dp), enabled = ready && !connecting, shape = shape,
-        colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFFE3E2F6), disabledContentColor = Color(0xFF67618E))) {
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF2A2B4A) else Color(0xFFE3E2F6), disabledContentColor = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF8C89B3) else Color(0xFF67618E))) {
         if (connecting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Text(if (connecting) "  正在连接…" else "加入会议", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         if (!connecting) { Spacer(Modifier.width(10.dp)); Symbol(Mark.Arrow) }
     }
     Spacer(Modifier.height(10.dp))
     OutlinedButton(if (connecting) cancel else qr, Modifier.fillMaxWidth().height(50.dp), shape = shape,
-        border = BorderStroke(1.dp, Color(0xFFD4D4E8))) {
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(.6f))) {
         Symbol(if (connecting) Mark.Close else Mark.QR, size = 20.dp); Spacer(Modifier.width(8.dp))
         Text(if (connecting) "取消连接" else qrLabel, fontSize = 15.sp)
     }

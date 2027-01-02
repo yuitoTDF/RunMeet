@@ -6,6 +6,8 @@ node_modules/
 .env
 clients/**/.gradle/
 clients/**/build/
+clients/**/bin/
+clients/**/obj/
 clients/**/.kotlin/
 clients/android/local.properties
 *.jks

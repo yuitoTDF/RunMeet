@@ -15,23 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: '17' }
-      - name: Package and launch the native client
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Package MSI/ZIP and smoke-test the native WinUI 3 client
         shell: pwsh
         run: ./clients/windows/package.ps1
-      - uses: actions/setup-go@v6
-        with: { go-version: '1.26.x' }
-      - name: Verify desktop sources, WebRTC join, chat and departure
-        shell: bash
-        run: |
-          mkdir -p dist/server
-          go build -o dist/server/runmeet-server.exe ./server
-          bash tests/native-meeting.sh
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: dist/windows/runmeet-windows.zip
+          path: |
+            dist/windows/runmeet-windows.zip
+            dist/windows/*.msi
           if-no-files-found: error
           compression-level: 0
 

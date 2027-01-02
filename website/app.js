@@ -10,7 +10,8 @@ let socket,
   draw = false,
   recorder,
   audioMix,
-  stopping = false;
+  stopping = false,
+  activeInvite = "";
 const saved = JSON.parse(localStorage.rooms || "[]");
 $("#name").value = localStorage.nick || "";
 for (const entry of saved) {
@@ -121,6 +122,10 @@ $("#join").onclick = () => {
       $("#connect").hidden = true;
       $("#meeting").hidden = false;
       $("#meetingTitle").textContent = m.title;
+      activeInvite = invite;
+      $("#profileName").value = name;
+      $("#profileLabel").textContent = name;
+      $("#profileAvatar").textContent = name.slice(0, 1).toUpperCase() || "我";
       me = tile(myID, name + " · 我", local, true);
       count();
       localStorage.nick = name;
@@ -486,3 +491,51 @@ if (location.hostname === "runmeet.stream") {
 field.oninput = refreshInvite;
 window.addEventListener("hashchange", fromLink);
 fromLink();
+
+const stage = $("#stage"), sidePanel = $("#sidePanel");
+for (const button of document.querySelectorAll("[data-layout]")) {
+  button.onclick = () => {
+    const layout = button.dataset.layout;
+    stage.className = "stage layout-" + layout + (sidePanel.hidden ? " side-collapsed" : "");
+    document.querySelectorAll("[data-layout]").forEach((b) => b.classList.toggle("active", b === button));
+  };
+}
+function setSidePanel(open) {
+  sidePanel.hidden = !open;
+  stage.classList.toggle("side-collapsed", !open);
+  $("#toggleSidePanel").textContent = open ? "隐藏侧栏" : "显示侧栏";
+  $("#toggleSidePanel").setAttribute("aria-expanded", String(open));
+}
+$("#toggleSidePanel").onclick = () => setSidePanel(sidePanel.hidden);
+$("#closeSidePanel").onclick = () => setSidePanel(false);
+$("#profileButton").onclick = () => { $("#profilePanel").hidden = !$("#profilePanel").hidden; };
+$("#closeProfile").onclick = () => { $("#profilePanel").hidden = true; };
+$("#profileName").oninput = (e) => {
+  const name = e.target.value.trim();
+  if (!name) return;
+  localStorage.nick = name;
+  $("#profileLabel").textContent = name;
+  $("#profileAvatar").textContent = name.slice(0, 1).toUpperCase();
+  if (me) me.querySelector("span").textContent = name + " · 我";
+};
+$("#profileAvatarInput").onchange = (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    localStorage.avatar = reader.result;
+    $("#profileAvatar").innerHTML = `<img alt="个人头像" src="${reader.result}">`;
+  };
+  reader.readAsDataURL(file);
+};
+if (localStorage.avatar) $("#profileAvatar").innerHTML = `<img alt="个人头像" src="${localStorage.avatar}">`;
+$("#shareInvite").onclick = async () => {
+  const invite = activeInvite || field.value.trim();
+  if (!invite) return log("暂无可分享的邀请链接");
+  try {
+    if (navigator.share) await navigator.share({ title: $("#meetingTitle").textContent || "RunMeet 会议", text: invite });
+    else { await navigator.clipboard.writeText(invite); log("邀请链接已复制，可直接发送给参会者"); }
+  } catch (e) {
+    if (e.name !== "AbortError") log("邀请链接复制失败，请手动复制");
+  }
+};
