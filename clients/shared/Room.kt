@@ -476,10 +476,7 @@ internal class RoomState {
         if (person.sharing && person.camera) person.picture() // Ink belongs to the screen while sharing.
         else if (person.sharing) Symbol(Mark.Monitor, Lilac, 32.dp)
         else if (person.camera) CompositionLocalProvider(LocalInk provides ink, LocalInkTarget provides person.id) { person.picture() }
-        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(person.name, if (tiny) diameter else minOf(diameter, 76.dp), index, person.avatar)
-            if (solo && !tiny) Text("等待其他成员加入", Modifier.padding(top = 18.dp), color = Dim)
-        }
+        else Avatar(person.name, if (tiny) diameter else minOf(diameter, 76.dp), index, person.avatar)
         Row(Modifier.align(Alignment.BottomStart).padding(if (tiny) 5.dp else 12.dp).background(Night.copy(.74f), RoundedCornerShape(9.dp))
             .padding(horizontal = 9.dp, vertical = if (tiny) 3.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Symbol(if (person.mic) Mark.Mic else Mark.MutedMic, if (person.mic) Mint else Dim, 15.dp)
