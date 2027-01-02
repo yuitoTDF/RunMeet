@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - name: Package MSI/ZIP and smoke-test the native WinUI 3 client
-        shell: pwsh
+        shell: powershell
         run: ./clients/windows/package.ps1
       - uses: actions/upload-artifact@v4
         with:
