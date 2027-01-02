@@ -116,9 +116,11 @@ class NativeMeeting {
             SwingUtilities.invokeAndWait(() -> {
                 a.toggleMic();
                 a.join(invite, "Alice");
+                a.toggleHand(); // No peer yet: the initial channel state must include the hand.
                 b.join(invite.substring(invite.indexOf("runmeet://")), "Bob：设计");
                 new Timer(100, new ActionListener() {
                     boolean sentLeave;
+                    int handStep;
                     final ShareCheck share = new ShareCheck();
 
                     @Override public void actionPerformed(ActionEvent e) {
@@ -140,13 +142,36 @@ class NativeMeeting {
                                 done.complete(null);
                             }
                         } else if (!a.getPeers().isEmpty() && !b.getPeers().isEmpty()) {
+                            // DataChannel callbacks run on this same EDT. Yield after each change.
+                            var alice = b.getPeers().values().iterator().next();
+                            var bob = a.getPeers().values().iterator().next();
+                            if (handStep == 0) {
+                                if (!alice.getHandRaised()) return;
+                                a.toggleHand();
+                                b.toggleHand();
+                                handStep++;
+                                return;
+                            }
+                            if (handStep == 1) {
+                                if (alice.getHandRaised() || !bob.getHandRaised()) return;
+                                b.toggleHand();
+                                handStep++;
+                                return;
+                            }
+                            if (handStep == 2) {
+                                if (bob.getHandRaised()) return;
+                                handStep++;
+                                System.out.println("Native initial and bidirectional raised-hand sync OK");
+                            }
                             if (a.getMessages().contains(new ChatMessage("Bob：设计", "pong")) &&
                                     b.getMessages().contains(new ChatMessage("Alice", "ping"))) {
                                 if (!b.getPeers().values().iterator().next().getMicrophone()) return;
                                 if (a.getConnecting() || b.getConnecting()) throw new AssertionError("Still connecting");
                                 if (!share.advance(a, b)) return;
                                 System.out.println("Native bidirectional data channel OK");
+                                a.toggleHand();
                                 a.leave("");
+                                if (a.getHandRaised()) throw new AssertionError("Hand persisted after leaving");
                                 sentLeave = true;
                             } else {
                                 a.chat("ping");

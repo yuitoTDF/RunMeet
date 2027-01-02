@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-internal const val APP_VERSION = "0.4.0"
+internal const val APP_VERSION = "0.4.3"
 internal const val GITHUB_REPO = "yuitoTDF/RunMeet"
 
 data class SavedServer(

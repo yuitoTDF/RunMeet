@@ -15,11 +15,21 @@
         <div class="scan" hidden>
           <video id="video" muted playsinline></video>
           <div class="reticle"></div>
+          <span class="scan-hint">将会议二维码放入框内，自动识别</span>
         </div>
-        <button id="camera">扫码入会</button>
-        <label class="drop"
-          >导入二维码<input id="image" type="file" accept="image/*" hidden
-        /></label>
+        <div class="scan-actions">
+          <button id="camera" type="button">扫码入会</button>
+          <label class="drop"
+            >导入二维码<input id="image" type="file" accept="image/*" hidden
+          /></label>
+        </div>
+        <div class="avatar-picker">
+          <input id="avatar" type="file" accept="image/*" hidden />
+          <button id="chooseAvatar" type="button">
+            <img id="avatarPreview" alt="" hidden />选择头像
+          </button>
+          <button id="clearAvatar" type="button" hidden>清除头像</button>
+        </div>
         <input id="name" placeholder="你的名字" maxlength="24" /><input
           id="invite"
           placeholder="https://runmeet.stream/#…"
@@ -36,12 +46,32 @@
           </details>
         </section>
         <p id="status" role="status"></p>
+        <section id="certHelper" class="cert-card" hidden>
+          <div class="cert-head">
+            <span class="cert-icon" aria-hidden="true">🛡️</span>
+            <div>
+              <strong>需要浏览器信任该服务端证书</strong>
+              <p>自托管服务端默认使用自签名证书，首次网页入会需先手动信任一次。</p>
+            </div>
+          </div>
+          <ol class="cert-steps">
+            <li>点击下方按钮打开服务端地址</li>
+            <li>在浏览器安全提示页点「高级」→「继续前往（不安全）」</li>
+            <li>返回本页，点击「已信任，重新加入」</li>
+          </ol>
+          <div class="cert-actions">
+            <a id="certOpen" class="cert-primary" target="_blank" rel="noreferrer">打开服务端页面去信任 ↗</a>
+            <button id="certRetry" type="button" class="cert-retry">已信任，重新加入</button>
+            <button id="certCopy" type="button" class="cert-copy">复制地址</button>
+          </div>
+          <p class="cert-tip">提示：使用 Windows / Android 客户端会自动校验邀请中的证书指纹，无需手动信任。</p>
+        </section>
         <div id="saved"></div>
       </section>
       <section id="meeting" hidden>
         <header class="top">
           <div class="meeting-heading">
-            <strong id="meetingTitle"></strong><span id="participants"></span>
+            <strong id="meetingTitle"></strong><span id="participants"></span><span id="hands" role="status"></span>
           </div>
           <div class="meeting-actions">
             <button id="profileButton" class="profile-chip" title="个人参会资料">
@@ -84,6 +114,7 @@
           <button id="mic">打开麦克风</button
           ><button id="cam">打开摄像头</button
           ><button id="screen">共享屏幕</button
+          ><button id="hand" aria-pressed="false">举手</button
           ><button id="annotate">批注</button
           ><button id="clear">清空批注</button
           ><button id="record">本地录制</button>

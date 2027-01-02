@@ -71,7 +71,7 @@ import kotlin.math.*
 }
 
 @Composable private fun Preview(nick: String, mic: Boolean, cam: Boolean, toggleMic: () -> Unit,
-    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, switchCam: (() -> Unit)?, video: @Composable () -> Unit) {
+    toggleCam: () -> Unit, compact: Boolean, inline: Boolean, switchCam: (() -> Unit)?, avatar: ImageBitmap?, video: @Composable () -> Unit) {
     val devices: @Composable () -> Unit = {
         DeviceToggle(mic, if (mic) "静音" else "打开麦克风", if (mic) Mark.Mic else Mark.MutedMic, inline, toggleMic)
         DeviceToggle(cam, if (cam) "关闭摄像头" else "打开摄像头", if (cam) Mark.Camera else Mark.NoCamera, inline, toggleCam)
@@ -85,7 +85,7 @@ import kotlin.math.*
                 drawCircle(Color.White.copy(.13f), size.minDimension / 2 - 8.dp.toPx())
                 drawCircle(Color.White.copy(.24f), size.minDimension / 2, style = Stroke(1.dp.toPx()))
             }
-            Avatar(nick, diameter)
+            Avatar(nick, diameter, 0, avatar)
         }
         Row(Modifier.align(Alignment.TopStart).padding(14.dp).background(Color(0x880F1022), CircleShape)
             .padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -116,7 +116,7 @@ import kotlin.math.*
 @Composable internal fun Lobby(nick: String, setNick: (String) -> Unit, invite: String, setInvite: (String) -> Unit,
     qrLabel: String, qr: () -> Unit, mic: Boolean, cam: Boolean, toggleMic: () -> Unit, toggleCam: () -> Unit,
     status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit,
-    switchCam: (() -> Unit)? = null, headerExtra: @Composable () -> Unit = {}, video: @Composable () -> Unit) {
+    switchCam: (() -> Unit)? = null, headerExtra: @Composable () -> Unit = {}, avatar: ImageBitmap? = null, video: @Composable () -> Unit) {
     var help by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 800.dp
@@ -135,7 +135,7 @@ import kotlin.math.*
                 }
             }
             Spacer(Modifier.weight(1f))
-            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, switchCam, video) }
+            val preview: @Composable () -> Unit = { Preview(nick, mic, cam, toggleMic, toggleCam, compact, inline, switchCam, avatar, video) }
             val form: @Composable () -> Unit = {
                 JoinForm(nick, setNick, invite, setInvite, qrLabel, qr, status, connecting, cancel, join, compact)
             }
@@ -167,37 +167,47 @@ import kotlin.math.*
 @Composable private fun JoinForm(nick: String, setNick: (String) -> Unit, invite: String, setInvite: (String) -> Unit,
     qrLabel: String, qr: () -> Unit, status: String, connecting: Boolean, cancel: () -> Unit, join: () -> Unit, compact: Boolean) {
     val address = remember(invite) { invitationAddress(invite) }
-    val invalid = invite.isNotBlank() && address == null
-    val ready = nick.isNotBlank() && address != null
+    val inviteErr = remember(invite) { invitationError(invite) }
+    val invalid = inviteErr != null
+    var localHint by remember { mutableStateOf("") }
     val shape = RoundedCornerShape(15.dp)
     Text("准备入会", fontSize = if (compact) 24.sp else 32.sp, lineHeight = if (compact) 32.sp else 44.sp,
         fontWeight = FontWeight.Bold)
     if (!compact) Text("确认你的显示名称和会议邀请", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     Spacer(Modifier.height(if (compact) 14.dp else 28.dp))
-    OutlinedTextField(nick, { setNick(it.take(24)) }, Modifier.fillMaxWidth(), enabled = !connecting, singleLine = true,
+    OutlinedTextField(nick, { setNick(it.take(24)); localHint = "" }, Modifier.fillMaxWidth(), enabled = !connecting, singleLine = true,
         label = { Text("显示名称") }, leadingIcon = { Symbol(Mark.User) }, placeholder = { Text("其他人将看到这个名字") },
         keyboardOptions = KeyboardOptions(imeAction = if (address != null) ImeAction.Done else ImeAction.Next), shape = shape)
     Spacer(Modifier.height(14.dp))
+    OutlinedTextField(invite, { setInvite(it); localHint = "" }, Modifier.fillMaxWidth(), enabled = !connecting,
+        singleLine = true, isError = invalid,
+        label = { Text("会议邀请") },
+        placeholder = { Text("粘贴 https://runmeet.stream/#runmeet://… 或 runmeet://…") },
+        leadingIcon = { Symbol(Mark.Link) },
+        trailingIcon = if (invite.isBlank() || connecting) null else {{
+            IconButton({ setInvite(""); localHint = "" }, Modifier.semantics { contentDescription = "清空邀请" }) { Symbol(Mark.Close) }
+        }},
+        shape = shape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
     if (address != null) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF2A2B4A) else Color(0xFFECEBFF), shape).padding(start = 14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Symbol(Mark.Shield, Violet)
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("会议服务器", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-                Text(address, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-            TextButton({ setInvite("") }, enabled = !connecting) { Text("更换") }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp).background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF2A2B4A) else Color(0xFFECEBFF), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Symbol(Mark.Shield, Violet, 18.dp)
+            Text("已识别会议服务器：$address", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    } else {
-        OutlinedTextField(invite, { setInvite(it.trim()) }, Modifier.fillMaxWidth(), singleLine = true, isError = invalid,
-            label = { Text("会议邀请") }, placeholder = { Text("粘贴完整邀请链接") }, leadingIcon = { Symbol(Mark.Link) },
-            trailingIcon = if (invite.isBlank()) null else {{ IconButton({ setInvite("") }, Modifier.semantics { contentDescription = "清空邀请" }) { Symbol(Mark.Close) } }},
-            shape = shape, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
     }
-    if (invalid || status.isNotBlank() && !connecting) Text(if (invalid) "邀请不完整，请粘贴原链接或使用二维码" else status,
-        color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+    val errText = inviteErr ?: localHint.ifBlank { if (!connecting) status else "" }
+    if (errText.isNotBlank()) Text(errText, color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Spacer(Modifier.height(if (compact) 18.dp else 26.dp))
-    Button(join, Modifier.fillMaxWidth().height(54.dp), enabled = ready && !connecting, shape = shape,
+    Button({
+        when {
+            nick.isBlank() -> localHint = "请先填写你的显示名称"
+            invite.isBlank() -> localHint = "请先粘贴完整的会议邀请链接或扫描二维码"
+            address == null -> localHint = inviteErr ?: "邀请链接格式无效，请核对后重试"
+            else -> { localHint = ""; join() }
+        }
+    }, Modifier.fillMaxWidth().height(54.dp), enabled = !connecting, shape = shape,
         colors = ButtonDefaults.buttonColors(disabledContainerColor = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF2A2B4A) else Color(0xFFE3E2F6), disabledContentColor = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xFF8C89B3) else Color(0xFF67618E))) {
         if (connecting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Text(if (connecting) "  正在连接…" else "加入会议", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

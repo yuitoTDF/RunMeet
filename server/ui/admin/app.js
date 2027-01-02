@@ -1,6 +1,14 @@
 const $ = (s) => document.querySelector(s);
 let id = "";
 let key = sessionStorage.adminKey || "", request;
+function showVersion(v) {
+  if (!v) return;
+  const el = $("#version");
+  if (!el) return;
+  el.textContent = v.startsWith("v") || v === "dev" ? v : "v" + v;
+  el.hidden = false;
+}
+fetch("/version").then((r) => (r.ok ? r.json() : null)).then((d) => showVersion(d?.version)).catch(() => {});
 function logout() {
   sessionStorage.removeItem("adminKey");
   location.reload();
@@ -42,6 +50,7 @@ async function update(path = "/status", background = false) {
     }
     if (!r.ok) throw Error(await r.text());
     const d = await r.json();
+    showVersion(d.version);
     sessionStorage.adminKey = key;
     // A successful AJAX login removes the form so password managers can detect it.
     $("#login")?.remove();

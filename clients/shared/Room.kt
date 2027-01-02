@@ -36,6 +36,8 @@ internal class Person(
     val isHost: Boolean = false,
     val handRaised: Boolean = false,
     val canControl: Boolean = false,
+    val avatar: ImageBitmap? = null,
+    val screen: (@Composable () -> Unit)? = null,
     val picture: @Composable () -> Unit
 )
 
@@ -112,13 +114,15 @@ internal class RoomState {
     onRequestControl: ((String) -> Unit)? = null,
     onStopControl: ((String) -> Unit)? = null,
     onRespondControl: ((peerId: String, allow: Boolean) -> Unit)? = null,
-    onRevokeControl: (() -> Unit)? = null
+    onRevokeControl: (() -> Unit)? = null,
+    ink: MeetingInk
 ) {
     val me = people.first()
-    val sharers = people.filter { it.sharing }
-    val spotlight = people.find { it.id == policy.spotlightId && policy.spotlightId.isNotEmpty() }
+    val media = people.filter { it.sharing || it.camera }
+    val sharers = people.filter { it.sharing }.sortedBy { it.id == "self" }
+    val spotlight = media.find { it.id == policy.spotlightId && policy.spotlightId.isNotEmpty() }
     val activeShare = sharers.find { it.id == state.activeShareId } ?: sharers.firstOrNull()
-    val focus = if (state.layout == LayoutMode.Grid) null else spotlight ?: people.find { it.id == state.pinned } ?: activeShare
+    val focus = if (state.layout == LayoutMode.Grid) null else spotlight ?: media.find { it.id == state.pinned } ?: activeShare
 
     LaunchedEffect(sharers.map { it.id }) {
         if (sharers.isEmpty()) {
@@ -129,16 +133,20 @@ internal class RoomState {
             state.expanded = false
         }
     }
-    LaunchedEffect(people.map { it.id }) {
-        if (state.pinned != null && people.none { it.id == state.pinned }) {
+    LaunchedEffect(media.map { it.id }) {
+        if (state.pinned != null && media.none { it.id == state.pinned }) {
             state.pinned = null; state.expanded = false
         }
     }
+    val canDraw = media.isNotEmpty() && controlRole == RemoteControlRole.NONE && activeControllerName == null
+    LaunchedEffect(canDraw) { if (!canDraw) ink.drawing = false }
+    val raised = people.filter { it.handRaised }
     val drawer = state.drawer
     LaunchedEffect(messages.size, drawer) { if (drawer == Drawer.Chat) state.read = messages.size }
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent {
         if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
             if (activeControllerName != null && onRevokeControl != null) { onRevokeControl(); true }
+            else if (ink.drawing) { ink.drawing = false; true }
             else { state.back(); true }
         } else onKeyEvent?.invoke(it) == true
     }) {
@@ -217,13 +225,25 @@ internal class RoomState {
                     }
                 }
             }
+            if (raised.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().background(Color(0xFF4B3D16), RoundedCornerShape(12.dp))
+                    .clickable { state.toggle(Drawer.People) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Symbol(Mark.Hand, Color(0xFFFFD166), 18.dp)
+                    Text("${raised.size} 人举手", color = Color(0xFFFFD166), fontSize = 13.sp)
+                    Text(raised.joinToString("、") { it.name }, Modifier.weight(1f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                    Symbol(Mark.People, Dim, 16.dp)
+                }
+            }
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (focus == null) Gallery(people) { state.pinned = it }
+                    if (focus == null) Gallery(people, ink) { state.pinned = it }
                     else FocusStage(
                         people = people,
                         sharers = sharers,
                         focus = focus,
+                        ink = ink,
                         isSpotlight = spotlight?.id == focus.id,
                         state = state,
                         short = short,
@@ -233,6 +253,13 @@ internal class RoomState {
                         onRequestControl = onRequestControl,
                         onStopControl = onStopControl
                     )
+                    if (canDraw) Row(Modifier.align(Alignment.CenterEnd).padding(6.dp)
+                        .background(if (ink.drawing) Violet else Night.copy(.78f), CircleShape)) {
+                        if (ink.hasInk) SmallAction(Mark.Trash, "清除所有批注", ink::clearAll)
+                        SmallAction(if (ink.drawing) Mark.Check else Mark.Pen, if (ink.drawing) "完成批注" else "批注") {
+                            ink.drawing = !ink.drawing
+                        }
+                    }
                     if (immersive) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Night.copy(.72f), CircleShape)) {
                         SmallAction(Mark.Collapse, "退出专注查看") { state.expanded = false }
                     }
@@ -280,21 +307,54 @@ internal class RoomState {
     )
 }
 
-@Composable private fun Gallery(people: List<Person>, pin: (String) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+@Composable private fun AudioAvatar(person: Person, index: Int) {
+    Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(52.dp).then(if (person.speaking) Modifier.border(2.dp, Mint, CircleShape) else Modifier),
+            contentAlignment = Alignment.Center) {
+            Avatar(person.name, 44.dp, index, person.avatar)
+            Box(Modifier.align(Alignment.BottomEnd).background(Night, CircleShape).padding(3.dp)) {
+                Symbol(if (person.mic) Mark.Mic else Mark.MutedMic, if (person.mic) Mint else Dim, 13.dp)
+            }
+            if (person.handRaised) Box(Modifier.align(Alignment.TopStart).background(Night, CircleShape).padding(2.dp)) {
+                Symbol(Mark.Hand, Color(0xFFFFD166), 16.dp)
+            }
+        }
+        Text(person.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun Gallery(people: List<Person>, ink: MeetingInk, pin: (String) -> Unit) {
+    val (videos, audioOnly) = people.partition { it.camera }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (videos.isEmpty()) {
+            val perRow = (maxWidth / 92.dp).toInt().coerceAtLeast(1)
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                audioOnly.chunked(perRow).forEach { line ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        line.forEach { AudioAvatar(it, people.indexOf(it)) }
+                    }
+                }
+                if (people.size == 1) Text("等待其他成员加入", color = Dim)
+            }
+            return@BoxWithConstraints
+        }
         val columns = when {
-            people.size == 1 || (people.size == 2 && maxHeight > maxWidth) -> 1
-            people.size > 4 && maxWidth > maxHeight -> 3
+            videos.size == 1 || (videos.size == 2 && maxHeight > maxWidth) -> 1
+            videos.size > 4 && maxWidth > maxHeight -> 3
             else -> 2
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            people.chunked(columns).forEach { line ->
+            videos.chunked(columns).forEach { line ->
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     line.forEach { person -> key(person.id) {
-                        Tile(Modifier.weight(1f).fillMaxHeight(), person, people.indexOf(person),
-                            solo = people.size == 1, select = if (people.size == 1) null else ({ pin(person.id) }))
+                        Tile(Modifier.weight(1f).fillMaxHeight(), person, people.indexOf(person), ink,
+                            select = if (videos.size == 1 || ink.drawing) null else ({ pin(person.id) }))
                     } }
                 }
+            }
+            if (audioOnly.isNotEmpty()) Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState())) {
+                audioOnly.forEach { AudioAvatar(it, people.indexOf(it)) }
             }
         }
     }
@@ -304,6 +364,7 @@ internal class RoomState {
     people: List<Person>,
     sharers: List<Person>,
     focus: Person,
+    ink: MeetingInk,
     isSpotlight: Boolean,
     state: RoomState,
     short: Boolean,
@@ -378,15 +439,24 @@ internal class RoomState {
             }
         }
         key(focus.id) {
-            if (focus.sharing) Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) { focus.picture() }
-            else Tile(Modifier.fillMaxWidth().weight(1f), focus, people.indexOf(focus), select = if (isSpotlight) null else ({ state.pinned = null }))
+            if (focus.sharing) Row(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    CompositionLocalProvider(LocalInk provides ink, LocalInkTarget provides focus.id) { focus.screen?.invoke() }
+                }
+                // In landscape the participant strip is hidden. Keep the camera off the shared pixels.
+                if (short && !immersive && focus.camera) {
+                    Tile(Modifier.fillMaxWidth(.2f).fillMaxHeight(), focus, people.indexOf(focus), ink, small = true)
+                }
+            }
+            else Tile(Modifier.fillMaxWidth().weight(1f), focus, people.indexOf(focus), ink, select = if (isSpotlight) null else ({ state.pinned = null }))
         }
-        if (!immersive && !short) {
+        if (!immersive && !short && (people.size > 1 || (focus.sharing && focus.camera))) {
             Row(Modifier.fillMaxWidth().height(84.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                people.filter { it != focus }.forEach { p -> key(p.id) {
-                    Tile(Modifier.width(138.dp).fillMaxHeight(), p, people.indexOf(p), small = true, select = {
+                people.filter { it != focus || (it.sharing && it.camera) }.sortedByDescending { it == focus }.forEach { p -> key(p.id) {
+                    if (!p.camera && !p.sharing) AudioAvatar(p, people.indexOf(p))
+                    else Tile(Modifier.width(138.dp).fillMaxHeight(), p, people.indexOf(p), ink, small = true, select = {
                         if (p.sharing) { state.activeShareId = p.id; state.pinned = null }
-                        else state.pinned = p.id
+                        else if (p.camera) state.pinned = p.id
                     })
                 } }
             }
@@ -394,19 +464,20 @@ internal class RoomState {
     }
 }
 
-@Composable private fun Tile(modifier: Modifier, person: Person, index: Int, solo: Boolean = false,
+@Composable private fun Tile(modifier: Modifier, person: Person, index: Int, ink: MeetingInk,
     small: Boolean = false, select: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(if (small) 12.dp else 20.dp)
     val tone = listOf(0xFF37345B, 0xFF25464C, 0xFF553D3A, 0xFF4E3147, 0xFF2B4265, 0xFF40482F)[index % 6]
     BoxWithConstraints(modifier.clip(shape).background(Brush.linearGradient(listOf(Color(tone), Panel)))
         .then(if (person.speaking) Modifier.border(2.dp, Mint, shape) else Modifier)
-        .then(if (select != null) Modifier.clickable(onClick = select) else Modifier), contentAlignment = Alignment.Center) {
+        .then(if (select != null && !ink.drawing) Modifier.clickable(onClick = select) else Modifier), contentAlignment = Alignment.Center) {
         val tiny = small || maxHeight < 140.dp
         val diameter = if (tiny) 36.dp else minOf(110.dp, maxWidth * .4f, maxHeight * .38f)
-        if (person.sharing) Symbol(Mark.Monitor, Lilac, 32.dp)
-        else if (person.camera) person.picture()
+        if (person.sharing && person.camera) person.picture() // Ink belongs to the screen while sharing.
+        else if (person.sharing) Symbol(Mark.Monitor, Lilac, 32.dp)
+        else if (person.camera) CompositionLocalProvider(LocalInk provides ink, LocalInkTarget provides person.id) { person.picture() }
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(person.name, if (tiny) diameter else minOf(diameter, 76.dp), index)
+            Avatar(person.name, if (tiny) diameter else minOf(diameter, 76.dp), index, person.avatar)
             if (solo && !tiny) Text("等待其他成员加入", Modifier.padding(top = 18.dp), color = Dim)
         }
         Row(Modifier.align(Alignment.BottomStart).padding(if (tiny) 5.dp else 12.dp).background(Night.copy(.74f), RoundedCornerShape(9.dp))
@@ -536,18 +607,18 @@ internal class RoomState {
                     HorizontalDivider(color = Color.White.copy(.1f))
                 }
                 LazyColumn(Modifier.weight(1f)) {
-                    items(people, key = { it.id }) { p ->
+                    items(people.sortedByDescending { it.handRaised }, key = { it.id }) { p ->
                         var menuOpen by remember { mutableStateOf(false) }
                         Row(
                             Modifier.fillMaxWidth().clickable {
                                 if (p.sharing) { state.activeShareId = p.id; state.pinned = null }
-                                else state.pinned = p.id
+                                else if (p.camera) state.pinned = p.id
                                 state.drawer = null
                             }.padding(vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Avatar(p.name, 38.dp, people.indexOf(p))
+                            Avatar(p.name, 38.dp, people.indexOf(p), p.avatar)
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)

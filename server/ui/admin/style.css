@@ -89,6 +89,19 @@ h2 {
   margin: 6px 0;
   font-size: 22px;
 }
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ver {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5361ad;
+  background: #eceeff;
+  border-radius: 99px;
+  padding: 3px 10px;
+}
 .eyebrow,
 .label {
   font-size: 12px;

@@ -23,12 +23,18 @@ case ${1:-} in
     umask 077
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
+    # APK 内部时间为发布签名前的北京时间（UTC+8，ZIP 精度 2 秒），不是 CI 编译时间。
+    cp "$unsigned" "$tmp/aligned.apk"
+    stamp=$(python3 scripts/apk-time.py "$tmp/aligned.apk")
+    "$tools/zipalign" -c 4 "$tmp/aligned.apk"
     printf '%s' "${ANDROID_KEYSTORE_BASE64:?}" | base64 -d > "$tmp/key.p12"
     unset ANDROID_KEYSTORE_BASE64
     "$tools/apksigner" sign --ks "$tmp/key.p12" --ks-key-alias runmeet \
       --ks-pass env:ANDROID_KEYSTORE_PASSWORD --v4-signing-enabled false \
-      --out "$apk" "$unsigned"
+      --out "$apk" "$tmp/aligned.apk"
     unset ANDROID_KEYSTORE_PASSWORD
+    python3 scripts/apk-time.py "$apk" --verify "$stamp" >/dev/null
+    echo "RunMeet APK time: $stamp"
     ;;
   verify) ;;
   *) echo 'Usage: android-apk.sh sign|verify' >&2; exit 2 ;;

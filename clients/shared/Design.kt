@@ -75,6 +75,7 @@ internal enum class Mark(data: String) {
     Hand("M8 13V5a1.5 1.5 0 0 1 3 0v5 M11 10V4a1.5 1.5 0 0 1 3 0v6 M14 10V5.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1 -6 6h-1a6 6 0 0 1 -5.2 -3L3 13.5a1.5 1.5 0 0 1 2.4 -1.8L8 14"),
     Lock("M6 11h12v9H6Z M8 11V7a4 4 0 0 1 8 0v4"),
     Cursor("M5 3l14 9 -6 1.5L10 20Z"),
+    Pen("M4 16L16 4l4 4L8 20l-5 1z M13 7l4 4"),
     Trash("M4 7h16 M9 7V4h6v3 M7 7l1 13h8l1 -13");
 
     val path = PathParser().parsePathString(data).toPath()
@@ -104,7 +105,12 @@ internal enum class Mark(data: String) {
     }
 }
 
-@Composable internal fun Avatar(name: String, size: Dp, index: Int = 0) {
+@Composable internal fun Avatar(name: String, size: Dp, index: Int = 0, image: ImageBitmap? = null) {
+    if (image != null) {
+        androidx.compose.foundation.Image(image, null, Modifier.size(size).clip(CircleShape),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        return
+    }
     val colors = listOf(Lilac, Color(0xFF93DCD6), Color(0xFFFFC498), Color(0xFFEDACCD), Color(0xFFA0C7FF), Color(0xFFD1DF8C))
     Box(Modifier.size(size).background(colors[index % colors.size], CircleShape), contentAlignment = Alignment.Center) {
         if (name.isBlank()) Symbol(Mark.User, Ink, size * .52f)
